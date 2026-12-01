@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MotoGo — Panel Conductor</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      background-color: #eef1f8;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex justify-center items-start py-4 px-3">
+
+  <!-- Contenedor tipo App Móvil -->
+  <div class="w-full max-w-md bg-[#F8F9FE] rounded-[34px] shadow-2xl border border-white p-4 pb-24 relative">
+
+    <!-- Header del Conductor -->
+    <div class="flex items-center justify-between mb-4">
+      <div>
+        <span class="text-[11px] font-bold uppercase tracking-wider text-[#5B4FE9]">Modo Motorizado</span>
+        <h1 class="text-lg font-extrabold text-gray-800">Radar de Servicios</h1>
+      </div>
+      <button
+        type="button"
+        id="btnEstadoRadar"
+        onclick="alternarRadar()"
+        class="px-3.5 py-2 rounded-full text-xs font-bold bg-emerald-500 text-white shadow transition"
+      >
+        ● En línea
+      </button>
+    </div>
+
+    <!-- Perfil del Conductor (guardado local) -->
+    <div class="bg-white rounded-3xl p-4 shadow-sm border border-gray-100 space-y-2.5 mb-4">
+      <p class="text-xs font-bold text-gray-500 uppercase">Tus datos de conductor</p>
+      <input
+        id="condNombre"
+        type="text"
+        placeholder="Nombre del motorizado"
+        oninput="guardarPerfilLocal()"
+        class="w-full px-3 py-2 rounded-xl bg-[#F8F9FE] text-sm text-gray-800 border border-gray-200 focus:outline-none focus:border-[#5B4FE9]"
+      />
+      <div class="grid grid-cols-2 gap-2">
+        <input
+          id="condMoto"
+          type="text"
+          placeholder="Moto y Placa (Ej: Empire TX - AB123)"
+          oninput="guardarPerfilLocal()"
+          class="w-full px-3 py-2 rounded-xl bg-[#F8F9FE] text-xs text-gray-800 border border-gray-200 focus:outline-none focus:border-[#5B4FE9]"
+        />
+        <input
+          id="condTelefono"
+          type="tel"
+          placeholder="Teléfono (Ej: 58412...)"
+          oninput="guardarPerfilLocal()"
+          class="w-full px-3 py-2 rounded-xl bg-[#F8F9FE] text-xs text-gray-800 border border-gray-200 focus:outline-none focus:border-[#5B4FE9]"
+        />
+      </div>
+      <p id="avisoCond" class="text-xs text-gray-400"></p>
+    </div>
+
+    <!-- Servicio en Curso del Conductor -->
+    <div id="seccionEnCurso" class="hidden bg-white rounded-3xl p-4 shadow-md border-2 border-[#5B4FE9] mb-4">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-bold uppercase text-[#5B4FE9]">Servicio en curso</span>
+        <span id="cursoEstadoBadge" class="text-xs font-bold px-2.5 py-1 rounded-full bg-[#5B4FE9]/10 text-[#5B4FE9]"></span>
+      </div>
+      <p id="cursoTitulo" class="font-bold text-gray-800 text-sm mb-1"></p>
+      <p id="cursoRuta" class="text-xs text-gray-600 mb-1"></p>
+      <p id="cursoCliente" class="text-xs text-gray-500 mb-3"></p>
+
+      <div class="flex gap-2">
+        <button
+          type="button"
+          id="btnEnCamino"
+          onclick="cambiarEstadoCurso('En Camino')"
+          class="flex-1 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold py-2.5 rounded-xl transition"
+        >
+          Marcar En Camino
+        </button>
+        <button
+          type="button"
+          id="btnFinalizar"
+          onclick="cambiarEstadoCurso('Finalizado')"
+          class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2.5 rounded-xl transition"
+        >
+          Finalizar Viaje
+        </button>
+      </div>
+    </div>
+
+    <!-- Lista de Solicitudes Disponibles ("Buscando") -->
+    <div class="mb-2 flex items-center justify-between px-1">
+      <h2 class="text-sm font-bold text-gray-700">Solicitudes disponibles</h2>
+      <span id="contadorSolicitudes" class="text-xs font-semibold text-gray-400">0</span>
+    </div>
+
+    <div id="listaSolicitudes" class="space-y-3">
+      <div class="bg-white rounded-3xl p-5 text-center text-xs text-gray-400 border border-gray-100">
+        Cargando solicitudes...
+      </div>
+    </div>
+
+    <!-- Menú inferior flotante tipo píldora -->
+    <nav class="fixed bottom-4 left-1/2 -translate-x-1/2 w-[90%] max-w-sm bg-[#5B4FE9] text-white rounded-full px-5 py-3 shadow-xl flex items-center justify-between text-xs font-semibold z-20">
+      <a href="/index.html" class="flex items-center gap-1.5 opacity-85 hover:opacity-100">
+        <span>🏠</span>
+        <span>Pasajero</span>
+      </a>
+      <a href="/conductor.html" class="flex items-center gap-1.5 bg-white/20 px-3 py-1.5 rounded-full">
+        <span>🛵</span>
+        <span>Conductor</span>
+      </a>
+    </nav>
+
+  </div>
+
+  <script>
+    let enLinea = true;
+    let servicioEnCursoId = null;
+    let intervaloRadar = null;
+
+    function cargarPerfilLocal() {
+      document.getElementById('condNombre').value = localStorage.getItem('condNombre') || '';
+      document.getElementById('condMoto').value = localStorage.getItem('condMoto') || '';
+      document.getElementById('condTelefono').value = localStorage.getItem('condTelefono') || '';
+    }
+
+    function guardarPerfilLocal() {
+      localStorage.setItem('condNombre', document.getElementById('condNombre').value.trim());
+      localStorage.setItem('condMoto', document.getElementById('condMoto').value.trim());
+      localStorage.setItem('condTelefono', document.getElementById('condTelefono').value.trim());
+    }
+
+    function alternarRadar() {
+      enLinea = !enLinea;
+      const btn = document.getElementById('btnEstadoRadar');
+      if (enLinea) {
+        btn.textContent = '● En línea';
+        btn.className = 'px-3.5 py-2 rounded-full text-xs font-bold bg-emerald-500 text-white shadow transition';
+        cargarServicios();
+      } else {
+        btn.textContent = '○ Desconectado';
+        btn.className = 'px-3.5 py-2 rounded-full text-xs font-bold bg-gray-400 text-white shadow transition';
+        document.getElementById('listaSolicitudes').innerHTML = `
+          <div class="bg-white rounded-3xl p-5 text-center text-xs text-gray-400 border border-gray-100">
+            Estás desconectado. Activa "En línea" para recibir viajes o deliveries.
+          </div>`;
+      }
+    }
+
+    async function cargarServicios() {
+      if (!enLinea) return;
+      try {
+        const res = await fetch('/api/airtable');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Error al consultar Airtable');
+
+        const registros = data.records || [];
+
+        // Verificar si hay un servicio en curso de este conductor
+        const nombreActual = document.getElementById('condNombre').value.trim();
+        const activo = registros.find(r =>
+          (r.fields.Estado === 'Aceptado' || r.fields.Estado === 'En Camino') &&
+          (!servicioEnCursoId || r.id === servicioEnCursoId) &&
+          (!nombreActual || r.fields.Conductor_Nombre === nombreActual)
+        );
+
+        const seccionCurso = document.getElementById('seccionEnCurso');
+        if (activo) {
+          servicioEnCursoId = activo.id;
+          seccionCurso.classList.remove('hidden');
+          document.getElementById('cursoEstadoBadge').textContent = activo.fields.Estado;
+          document.getElementById('cursoTitulo').textContent =
+            `${activo.fields.Tipo_Servicio} • $${Number(activo.fields.Tarifa_USD || 0).toFixed(2)}`;
+          document.getElementById('cursoRuta').textContent =
+            `${activo.fields.Origen || ''} → ${activo.fields.Destino || ''}`;
+          document.getElementById('cursoCliente').textContent =
+            `Cliente: ${activo.fields.Cliente_Nombre || 'N/A'} (${activo.fields.Cliente_Telefono || ''})`;
+        } else {
+          servicioEnCursoId = null;
+          seccionCurso.classList.add('hidden');
+        }
+
+        // Filtrar disponibles ("Buscando")
+        const disponibles = registros.filter(r => r.fields.Estado === 'Buscando');
+        document.getElementById('contadorSolicitudes').textContent = `${disponibles.length} disponibles`;
+
+        const contenedor = document.getElementById('listaSolicitudes');
+        if (disponibles.length === 0) {
+          contenedor.innerHTML = `
+            <div class="bg-white rounded-3xl p-5 text-center text-xs text-gray-400 border border-gray-100">
+              No hay solicitudes nuevas por ahora. Esperando pedidos...
+            </div>`;
+          return;
+        }
+
+        contenedor.innerHTML = disponibles.map(item => {
+          const f = item.fields;
+          const esDelivery = f.Tipo_Servicio === 'Delivery';
+          const badgeColor = esDelivery
+            ? 'bg-amber-100 text-amber-700'
+            : 'bg-[#5B4FE9]/10 text-[#5B4FE9]';
+
+          return `
+            <div class="bg-white rounded-3xl p-4 shadow-sm border border-gray-100">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold px-2.5 py-1 rounded-full ${badgeColor}">
+                  ${esDelivery ? '📦 Delivery' : '🏍️ Moto Pasajero'}
+                </span>
+                <span class="text-base font-extrabold text-gray-800">$${Number(f.Tarifa_USD || 0).toFixed(2)}</span>
+              </div>
+
+              <p class="text-xs text-gray-500 mb-1"><strong>Cliente:</strong> ${f.Cliente_Nombre || 'Cliente'} (${f.Cliente_Telefono || 'S/N'})</p>
+              <p class="text-xs text-gray-700 mb-1"><strong>Origen:</strong> ${f.Origen || ''}</p>
+              <p class="text-xs text-gray-700 mb-2"><strong>Destino:</strong> ${f.Destino || ''}</p>
+
+              ${f.Detalle_Delivery
+                ? `<p class="text-xs bg-[#F8F9FE] text-gray-600 p-2 rounded-xl mb-3"><strong>Paquete:</strong> ${f.Detalle_Delivery}</p>`
+                : ''}
+
+              <button
+                type="button"
+                onclick="aceptarServicio('${item.id}')"
+                class="w-full bg-[#5B4FE9] hover:bg-[#493dd6] text-white text-xs font-bold py-2.5 rounded-2xl shadow transition active:scale-[0.99]"
+              >
+                Aceptar Servicio
+              </button>
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        document.getElementById('listaSolicitudes').innerHTML = `
+          <div class="bg-white rounded-3xl p-4 text-center text-xs text-red-500 border border-red-100">
+            Error al cargar: ${err.message}
+          </div>`;
+      }
+    }
+
+    async function aceptarServicio(recordId) {
+      const nombre = document.getElementById('condNombre').value.trim();
+      const moto = document.getElementById('condMoto').value.trim();
+      const tel = document.getElementById('condTelefono').value.trim();
+      const aviso = document.getElementById('avisoCond');
+
+      if (!nombre || !moto) {
+        aviso.textContent = 'Completa al menos tu nombre y los datos de tu moto antes de aceptar.';
+        aviso.className = 'text-xs font-semibold text-red-500';
+        return;
+      }
+
+      aviso.textContent = '';
+
+      try {
+        const res = await fetch('/api/airtable', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: recordId,
+            fields: {
+              Estado: 'Aceptado',
+              Conductor_Nombre: nombre,
+              Conductor_Moto: moto,
+              Conductor_Telefono: tel
+            }
+          })
+        });
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'No se pudo aceptar el servicio');
+
+        servicioEnCursoId = recordId;
+        await cargarServicios();
+      } catch (err) {
+        aviso.textContent = `Error: ${err.message}`;
+        aviso.className = 'text-xs font-semibold text-red-500';
+      }
+    }
+
+    async function cambiarEstadoCurso(nuevoEstado) {
+      if (!servicioEnCursoId) return;
+      try {
+        const res = await fetch('/api/airtable', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: servicioEnCursoId,
+            fields: { Estado: nuevoEstado }
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Error al actualizar estado');
+
+        if (nuevoEstado === 'Finalizado') {
+          servicioEnCursoId = null;
+        }
+        await cargarServicios();
+      } catch (err) {
+        alert(`Error: ${err.message}`);
+      }
+    }
+
+    cargarPerfilLocal();
+    cargarServicios();
+    intervaloRadar = setInterval(cargarServicios, 5000);
+  </script>
+</body>
+</html>

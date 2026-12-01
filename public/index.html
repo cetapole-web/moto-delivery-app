@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MotoGo — Pasajero & Delivery</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    body {
+      background-color: #eef1f8;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    #map {
+      height: 250px;
+      width: 100%;
+      border-radius: 22px;
+      z-index: 1;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex justify-center items-start py-4 px-3">
+
+  <!-- Contenedor tipo App Móvil -->
+  <div class="w-full max-w-md bg-[#F8F9FE] rounded-[34px] shadow-2xl border border-white p-4 pb-24 relative overflow-hidden">
+
+    <!-- Header superior -->
+    <div class="flex items-center justify-between mb-4">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-full bg-[#5B4FE9] text-white flex items-center justify-center font-bold text-lg shadow">
+          MG
+        </div>
+        <div>
+          <p class="text-xs text-gray-400 font-medium">Bienvenido de nuevo</p>
+          <input
+            id="clienteNombre"
+            type="text"
+            placeholder="Tu nombre"
+            value="Cliente Demo"
+            class="font-bold text-gray-800 bg-transparent border-b border-dashed border-gray-300 focus:border-[#5B4FE9] focus:outline-none text-sm w-36"
+          />
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <input
+          id="clienteTelefono"
+          type="tel"
+          placeholder="Teléfono / WhatsApp"
+          value="04120000000"
+          class="text-xs bg-white px-2.5 py-2 rounded-xl border border-gray-100 shadow-sm w-28 focus:outline-none focus:border-[#5B4FE9]"
+        />
+      </div>
+    </div>
+
+    <!-- Tarjeta principal tipo "Maple Square / Pickup" -->
+    <div class="bg-white rounded-3xl p-3.5 shadow-sm border border-gray-100 mb-4">
+      <div class="flex items-center justify-between mb-2.5 px-1">
+        <div>
+          <h2 class="font-bold text-gray-800 text-base">Solicitar Servicio</h2>
+          <p class="text-xs text-gray-400">Toca el mapa para mover tu punto</p>
+        </div>
+        <span id="tarifaPreview" class="bg-[#5B4FE9]/10 text-[#5B4FE9] font-extrabold px-3 py-1 rounded-full text-sm">
+          $2.50
+        </span>
+      </div>
+
+      <!-- Mapa -->
+      <div id="map"></div>
+
+      <!-- Badges rápidos -->
+      <div class="grid grid-cols-3 gap-2 mt-3 text-center text-xs">
+        <div class="bg-[#F8F9FE] py-2 rounded-xl font-medium text-gray-600">⚡ ~4 min</div>
+        <div class="bg-[#F8F9FE] py-2 rounded-xl font-medium text-gray-600">🪖 Casco / Caja</div>
+        <div class="bg-[#F8F9FE] py-2 rounded-xl font-medium text-gray-600">📍 GPS Activo</div>
+      </div>
+    </div>
+
+    <!-- Selector Tipo de Servicio (2 tarjetas como en la imagen) -->
+    <div class="grid grid-cols-2 gap-3 mb-4">
+      <button
+        type="button"
+        id="btnTipoPasajero"
+        onclick="seleccionarTipo('Moto Pasajero')"
+        class="bg-[#5B4FE9] text-white rounded-2xl p-3.5 text-left shadow-md transition active:scale-95"
+      >
+        <div class="text-xl mb-1">🏍️</div>
+        <div class="font-bold text-sm">Moto Pasajero</div>
+        <div class="text-xs opacity-80">1 pasajero • Desde $2.50</div>
+      </button>
+
+      <button
+        type="button"
+        id="btnTipoDelivery"
+        onclick="seleccionarTipo('Delivery')"
+        class="bg-white text-gray-800 rounded-2xl p-3.5 text-left shadow-sm border border-gray-100 transition active:scale-95"
+      >
+        <div class="text-xl mb-1">📦</div>
+        <div class="font-bold text-sm">Delivery</div>
+        <div class="text-xs text-gray-400">Paquetes • Desde $2.00</div>
+      </button>
+    </div>
+
+    <!-- Formulario Origen / Destino / Detalle -->
+    <div class="bg-white rounded-3xl p-4 shadow-sm border border-gray-100 space-y-3 mb-4">
+      <div>
+        <label class="text-[11px] font-semibold text-gray-400 uppercase">Punto de recogida (Origen)</label>
+        <input
+          id="origen"
+          type="text"
+          placeholder="Ej: Plaza Bolívar / Av. Principal"
+          class="w-full mt-1 px-3 py-2 rounded-xl bg-[#F8F9FE] text-sm text-gray-800 border border-gray-200 focus:outline-none focus:border-[#5B4FE9]"
+        />
+      </div>
+
+      <div>
+        <label class="text-[11px] font-semibold text-gray-400 uppercase">Destino / Entrega</label>
+        <input
+          id="destino"
+          type="text"
+          placeholder="Ej: Centro Comercial / Urb. Los Robles"
+          oninput="calcularTarifa()"
+          class="w-full mt-1 px-3 py-2 rounded-xl bg-[#F8F9FE] text-sm text-gray-800 border border-gray-200 focus:outline-none focus:border-[#5B4FE9]"
+        />
+      </div>
+
+      <div id="cajaDelivery" class="hidden">
+        <label class="text-[11px] font-semibold text-gray-400 uppercase">Detalle del envío (qué lleva y quién recibe)</label>
+        <textarea
+          id="detalleDelivery"
+          rows="2"
+          placeholder="Ej: Caja pequeña de comida, paga en destino..."
+          class="w-full mt-1 px-3 py-2 rounded-xl bg-[#F8F9FE] text-sm text-gray-800 border border-gray-200 focus:outline-none focus:border-[#5B4FE9]"
+        ></textarea>
+      </div>
+
+      <button
+        type="button"
+        id="btnSolicitar"
+        onclick="crearServicio()"
+        class="w-full bg-[#5B4FE9] hover:bg-[#493dd6] text-white font-bold py-3.5 rounded-2xl shadow-lg transition active:scale-[0.99]"
+      >
+        Confirmar Solicitud
+      </button>
+
+      <p id="mensajeEstado" class="text-center text-xs font-medium text-gray-500"></p>
+    </div>
+
+    <!-- Tarjeta de Servicio Activo / Conductor Asignado -->
+    <div id="panelViajeActivo" class="hidden bg-white rounded-3xl p-4 shadow-md border-2 border-[#5B4FE9]/20 mb-4">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-bold uppercase tracking-wider text-[#5B4FE9]">Estado del servicio</span>
+        <span id="badgeEstadoViaje" class="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-700">
+          Buscando
+        </span>
+      </div>
+
+      <p id="infoRutaViaje" class="text-sm font-semibold text-gray-800 mb-3"></p>
+
+      <div id="infoConductorBox" class="hidden bg-[#F8F9FE] rounded-2xl p-3 border border-gray-100">
+        <p class="text-xs text-gray-400">Motorizado asignado</p>
+        <p id="conductorNombreTxt" class="font-bold text-gray-800 text-sm"></p>
+        <p id="conductorMotoTxt" class="text-xs text-gray-600"></p>
+        <div class="flex gap-2 mt-3">
+          <a id="btnLlamar" href="#" class="flex-1 text-center bg-[#5B4FE9] text-white text-xs font-bold py-2 rounded-xl">
+            📞 Llamar
+          </a>
+          <a id="btnWhatsApp" href="#" target="_blank" class="flex-1 text-center bg-emerald-500 text-white text-xs font-bold py-2 rounded-xl">
+            💬 WhatsApp
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Menú inferior flotante tipo píldora -->
+    <nav class="fixed bottom-4 left-1/2 -translate-x-1/2 w-[90%] max-w-sm bg-[#5B4FE9] text-white rounded-full px-5 py-3 shadow-xl flex items-center justify-between text-xs font-semibold z-20">
+      <a href="/index.html" class="flex items-center gap-1.5 bg-white/20 px-3 py-1.5 rounded-full">
+        <span>🏠</span>
+        <span>Pasajero</span>
+      </a>
+      <a href="/conductor.html" class="flex items-center gap-1.5 opacity-85 hover:opacity-100">
+        <span>🛵</span>
+        <span>Conductor</span>
+      </a>
+    </nav>
+
+  </div>
+
+  <script>
+    let tipoServicioActual = 'Moto Pasajero';
+    let tarifaActual = 2.50;
+    let servicioActivoId = null;
+    let intervaloConsulta = null;
+
+    // Inicializar mapa
+    const map = L.map('map').setView([10.4806, -66.9036], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap'
+    }).addTo(map);
+
+    let marker = L.marker([10.4806, -66.9036], { draggable: true }).addTo(map);
+
+    // Intentar ubicar al usuario con GPS del navegador
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition((pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        map.setView([lat, lng], 15);
+        marker.setLatLng([lat, lng]);
+        document.getElementById('origen').value = `GPS: ${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+      });
+    }
+
+    map.on('click', (e) => {
+      marker.setLatLng(e.latlng);
+      document.getElementById('origen').value = `Punto: ${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)}`;
+    });
+
+    function seleccionarTipo(tipo) {
+      tipoServicioActual = tipo;
+      const btnPasajero = document.getElementById('btnTipoPasajero');
+      const btnDelivery = document.getElementById('btnTipoDelivery');
+      const cajaDelivery = document.getElementById('cajaDelivery');
+
+      if (tipo === 'Moto Pasajero') {
+        btnPasajero.className = 'bg-[#5B4FE9] text-white rounded-2xl p-3.5 text-left shadow-md transition active:scale-95';
+        btnDelivery.className = 'bg-white text-gray-800 rounded-2xl p-3.5 text-left shadow-sm border border-gray-100 transition active:scale-95';
+        cajaDelivery.classList.add('hidden');
+      } else {
+        btnDelivery.className = 'bg-[#5B4FE9] text-white rounded-2xl p-3.5 text-left shadow-md transition active:scale-95';
+        btnPasajero.className = 'bg-white text-gray-800 rounded-2xl p-3.5 text-left shadow-sm border border-gray-100 transition active:scale-95';
+        cajaDelivery.classList.remove('hidden');
+      }
+      calcularTarifa();
+    }
+
+    function calcularTarifa() {
+      const destinoLen = document.getElementById('destino').value.trim().length;
+      const base = tipoServicioActual === 'Moto Pasajero' ? 2.50 : 2.00;
+      const extra = destinoLen > 12 ? 1.50 : destinoLen > 4 ? 0.75 : 0;
+      tarifaActual = Number((base + extra).toFixed(2));
+      document.getElementById('tarifaPreview').textContent = `$${tarifaActual.toFixed(2)}`;
+    }
+
+    async function crearServicio() {
+      const nombre = document.getElementById('clienteNombre').value.trim() || 'Cliente';
+      const telefono = document.getElementById('clienteTelefono').value.trim() || 'Sin teléfono';
+      const origen = document.getElementById('origen').value.trim();
+      const destino = document.getElementById('destino').value.trim();
+      const detalle = document.getElementById('detalleDelivery').value.trim();
+      const msg = document.getElementById('mensajeEstado');
+      const btn = document.getElementById('btnSolicitar');
+
+      if (!origen || !destino) {
+        msg.textContent = 'Por favor completa el punto de recogida y el destino.';
+        msg.className = 'text-center text-xs font-semibold text-red-500';
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Enviando solicitud...';
+      msg.textContent = '';
+
+      try {
+        const res = await fetch('/api/airtable', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fields: {
+              Cliente_Nombre: nombre,
+              Cliente_Telefono: telefono,
+              Tipo_Servicio: tipoServicioActual,
+              Origen: origen,
+              Destino: destino,
+              Detalle_Delivery: detalle,
+              Tarifa_USD: tarifaActual,
+              Estado: 'Buscando'
+            }
+          })
+        });
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Error al guardar en Airtable');
+
+        const creado = data.records[0];
+        servicioActivoId = creado.id;
+
+        msg.textContent = '¡Solicitud enviada! Buscando motorizado disponible...';
+        msg.className = 'text-center text-xs font-semibold text-emerald-600';
+
+        mostrarPanelActivo(creado.fields);
+        iniciarSeguimiento();
+      } catch (err) {
+        msg.textContent = `Error: ${err.message}`;
+        msg.className = 'text-center text-xs font-semibold text-red-500';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Confirmar Solicitud';
+      }
+    }
+
+    function mostrarPanelActivo(fields) {
+      document.getElementById('panelViajeActivo').classList.remove('hidden');
+      document.getElementById('badgeEstadoViaje').textContent = fields.Estado;
+      document.getElementById('infoRutaViaje').textContent =
+        `${fields.Tipo_Servicio} • ${fields.Origen} → ${fields.Destino} ($${Number(fields.Tarifa_USD || 0).toFixed(2)})`;
+
+      if (fields.Conductor_Nombre) {
+        document.getElementById('infoConductorBox').classList.remove('hidden');
+        document.getElementById('conductorNombreTxt').textContent = fields.Conductor_Nombre;
+        document.getElementById('conductorMotoTxt').textContent = fields.Conductor_Moto || 'Moto registrada';
+
+        const telLimpio = (fields.Conductor_Telefono || '').replace(/\D/g, '');
+        document.getElementById('btnLlamar').href = `tel:${telLimpio}`;
+        document.getElementById('btnWhatsApp').href = `https://wa.me/${telLimpio}`;
+      }
+    }
+
+    function iniciarSeguimiento() {
+      if (intervaloConsulta) clearInterval(intervaloConsulta);
+      intervaloConsulta = setInterval(async () => {
+        if (!servicioActivoId) return;
+        try {
+          const res = await fetch('/api/airtable');
+          const data = await res.json();
+          const actual = (data.records || []).find(r => r.id === servicioActivoId);
+          if (actual) {
+            mostrarPanelActivo(actual.fields);
+            if (actual.fields.Estado === 'Finalizado') {
+              clearInterval(intervaloConsulta);
+            }
+          }
+        } catch (_) {}
+      }, 5000);
+    }
+  </script>
+</body>
+</html>
