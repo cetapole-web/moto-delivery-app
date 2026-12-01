@@ -3,183 +3,217 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MotoGo — Pasajero & Delivery</title>
+  <title>Gruppy — Pasajero & Delivery</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Pacifico&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
   <style>
     body {
-      background-color: #eef1f8;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #d8eff0;
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    .logo-gruppy {
+      font-family: 'Pacifico', cursive;
     }
     #map {
-      height: 250px;
+      height: 220px;
       width: 100%;
-      border-radius: 22px;
+      border-radius: 20px;
       z-index: 1;
     }
   </style>
 </head>
 <body class="min-h-screen flex justify-center items-start py-4 px-3">
 
-  <!-- Contenedor tipo App Móvil -->
-  <div class="w-full max-w-md bg-[#F8F9FE] rounded-[34px] shadow-2xl border border-white p-4 pb-24 relative overflow-hidden">
+  <div class="w-full max-w-md bg-[#00B4B4] rounded-[36px] shadow-2xl border-4 border-white/80 p-4 pb-24 relative overflow-hidden text-white">
 
-    <!-- Header superior -->
-    <div class="flex items-center justify-between mb-4">
-      <div class="flex items-center gap-3">
-        <div class="w-11 h-11 rounded-full bg-[#5B4FE9] text-white flex items-center justify-center font-bold text-lg shadow">
-          MG
+    <!-- ==================== PASO 1: BIENVENIDA + DETECTAR UBICACIÓN ==================== -->
+    <div id="vistaBienvenida" class="pt-4 pb-2 flex flex-col items-center">
+      <div class="logo-gruppy text-4xl text-white drop-shadow mb-3">Gruppy</div>
+
+      <!-- Ilustración Motorizado + Delivery -->
+      <div class="w-48 h-48 rounded-full bg-white/15 flex items-center justify-center mb-4 p-3">
+        <svg viewBox="0 0 220 160" class="w-full h-full">
+          <!-- Ruedas -->
+          <circle cx="58" cy="122" r="22" fill="#1e293b" stroke="#ffffff" stroke-width="4"/>
+          <circle cx="58" cy="122" r="9" fill="#94a3b8"/>
+          <circle cx="164" cy="122" r="22" fill="#1e293b" stroke="#ffffff" stroke-width="4"/>
+          <circle cx="164" cy="122" r="9" fill="#94a3b8"/>
+          <!-- Cuerpo scooter turquesa oscuro -->
+          <path d="M58 122 L92 122 L112 88 L152 88 L164 122" fill="none" stroke="#0f172a" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M76 112 L145 112 L152 84 L106 84 Z" fill="#007a7a"/>
+          <!-- Caja Delivery trasera -->
+          <rect x="44" y="54" width="46" height="36" rx="8" fill="#ffffff"/>
+          <text x="67" y="76" text-anchor="middle" fill="#008b8b" font-size="11" font-weight="800">Gruppy</text>
+          <!-- Conductor -->
+          <circle cx="114" cy="46" r="13" fill="#fed7aa"/>
+          <path d="M101 44 C101 31, 127 31, 127 44 Z" fill="#0f172a"/>
+          <path d="M102 60 L124 60 L120 84 L98 84 Z" fill="#ffffff"/>
+          <!-- Manubrio -->
+          <path d="M148 88 L142 58 L154 54" fill="none" stroke="#0f172a" stroke-width="5" stroke-linecap="round"/>
+        </svg>
+      </div>
+
+      <!-- Tarjeta blanca inferior tipo referencia -->
+      <div class="w-full bg-white text-gray-800 rounded-3xl p-5 shadow-xl text-center">
+        <p class="text-xs font-semibold text-gray-500 mb-3">Gruppy necesita tu ubicación para motos y delivery</p>
+        <button type="button" onclick="detectarUbicacionInicial()" class="w-full bg-[#00B4B4] hover:bg-[#009696] text-white font-bold py-3 rounded-full shadow-md transition active:scale-95 text-sm">
+          📍 Detectar Ubicación
+        </button>
+        <button type="button" onclick="irALogin()" class="w-full mt-2.5 text-xs font-bold text-[#008b8b] hover:underline">
+          Ir directo a Iniciar Sesión / Registro →
+        </button>
+        <p id="estadoGeoInicial" class="text-[11px] text-gray-500 mt-2"></p>
+      </div>
+    </div>
+
+    <!-- ==================== PASO 2: LOGIN / REGISTRO ==================== -->
+    <div id="vistaAuth" class="hidden pt-3 pb-2">
+      <div class="text-center mb-4">
+        <div class="logo-gruppy text-4xl text-white drop-shadow">Gruppy</div>
+        <p class="text-xs text-white/90 mt-1 font-medium">Tu cuenta de Pasajero o Delivery</p>
+      </div>
+
+      <div class="bg-white text-gray-800 rounded-3xl p-5 shadow-xl">
+        <h2 class="text-base font-extrabold text-gray-800 mb-0.5">ACCESO A GRUPPY</h2>
+        <p class="text-xs text-gray-400 mb-3">Ingresa con tu teléfono y clave de acceso</p>
+
+        <div class="grid grid-cols-2 bg-[#eef8f8] p-1 rounded-xl mb-4">
+          <button id="tabLogin" type="button" onclick="cambiarModoAuth('login')" class="py-2 rounded-lg text-xs font-bold bg-[#00B4B4] text-white transition">
+            Iniciar Sesión
+          </button>
+          <button id="tabRegistro" type="button" onclick="cambiarModoAuth('registro')" class="py-2 rounded-lg text-xs font-bold text-gray-600 transition">
+            Crear Cuenta
+          </button>
         </div>
+
+        <div class="space-y-3">
+          <div id="campoNombreAuth" class="hidden">
+            <label class="text-[11px] font-bold text-gray-400 uppercase">Nombre completo</label>
+            <input id="authNombre" type="text" placeholder="Ej: Carlos Pérez" class="w-full mt-1 px-3.5 py-2.5 rounded-xl bg-[#f4fafa] text-sm border border-gray-200 focus:outline-none focus:border-[#00B4B4]" />
+          </div>
+
+          <div>
+            <label class="text-[11px] font-bold text-gray-400 uppercase">Teléfono (Usuario)</label>
+            <input id="authTelefono" type="tel" placeholder="Ej: 04121234567" class="w-full mt-1 px-3.5 py-2.5 rounded-xl bg-[#f4fafa] text-sm border border-gray-200 focus:outline-none focus:border-[#00B4B4]" />
+          </div>
+
+          <div>
+            <label class="text-[11px] font-bold text-gray-400 uppercase">Clave de acceso</label>
+            <input id="authClave" type="password" placeholder="••••••••" class="w-full mt-1 px-3.5 py-2.5 rounded-xl bg-[#f4fafa] text-sm border border-gray-200 focus:outline-none focus:border-[#00B4B4]" />
+          </div>
+
+          <button id="btnAuthSubmit" type="button" onclick="procesarAuth()" class="w-full bg-[#00B4B4] hover:bg-[#009696] text-white font-bold py-3.5 rounded-full shadow-md transition mt-1 text-sm">
+            Entrar a Gruppy
+          </button>
+
+          <p id="authError" class="text-center text-xs font-semibold text-red-500"></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== PASO 3: APP PASAJERO ACTIVA ==================== -->
+    <div id="vistaApp" class="hidden text-gray-800">
+      <!-- Header superior -->
+      <div class="flex items-center justify-between mb-3 text-white">
+        <div class="flex items-center gap-2.5">
+          <div id="avatarIniciales" class="w-10 h-10 rounded-full bg-white text-[#009696] flex items-center justify-center font-extrabold text-sm shadow">
+            GR
+          </div>
+          <div>
+            <span class="logo-gruppy text-lg leading-none block">Gruppy</span>
+            <p id="saludoNombre" class="font-bold text-xs text-white"></p>
+          </div>
+        </div>
+
+        <button type="button" onclick="cerrarSesion()" class="text-xs font-bold bg-white/20 hover:bg-white/30 text-white px-3 py-1.5 rounded-full">
+          Salir
+        </button>
+      </div>
+
+      <!-- Tarjeta con Mapa -->
+      <div class="bg-white rounded-3xl p-3.5 shadow-lg mb-3">
+        <div class="flex items-center justify-between mb-2 px-1">
+          <div>
+            <h2 class="font-bold text-gray-800 text-sm">Pedir Moto o Delivery</h2>
+            <p class="text-[11px] text-gray-400">Toca el mapa para ajustar el punto</p>
+          </div>
+          <span id="tarifaPreview" class="bg-[#00B4B4]/15 text-[#008b8b] font-extrabold px-3 py-1 rounded-full text-sm">
+            $2.50
+          </span>
+        </div>
+
+        <div id="map"></div>
+      </div>
+
+      <!-- Selector Tipo de Servicio -->
+      <div class="grid grid-cols-2 gap-2.5 mb-3">
+        <button type="button" id="btnTipoPasajero" onclick="seleccionarTipo('Moto Pasajero')" class="bg-white text-[#008b8b] border-2 border-[#008b8b] rounded-2xl p-3 text-left shadow transition active:scale-95">
+          <div class="text-lg mb-0.5">🏍️</div>
+          <div class="font-extrabold text-xs">Moto Pasajero</div>
+          <div class="text-[11px] text-gray-500">1 pasajero • Desde $2.50</div>
+        </button>
+
+        <button type="button" id="btnTipoDelivery" onclick="seleccionarTipo('Delivery')" class="bg-white/90 text-gray-700 rounded-2xl p-3 text-left shadow transition active:scale-95">
+          <div class="text-lg mb-0.5">📦</div>
+          <div class="font-extrabold text-xs">Delivery</div>
+          <div class="text-[11px] text-gray-500">Paquetes • Desde $2.00</div>
+        </button>
+      </div>
+
+      <!-- Formulario Origen / Destino / Detalle -->
+      <div class="bg-white rounded-3xl p-4 shadow-lg space-y-2.5 mb-3">
         <div>
-          <p class="text-xs text-gray-400 font-medium">Bienvenido de nuevo</p>
-          <input
-            id="clienteNombre"
-            type="text"
-            placeholder="Tu nombre"
-            value="Cliente Demo"
-            class="font-bold text-gray-800 bg-transparent border-b border-dashed border-gray-300 focus:border-[#5B4FE9] focus:outline-none text-sm w-36"
-          />
+          <label class="text-[10px] font-bold text-gray-400 uppercase">Origen (Recogida)</label>
+          <input id="origen" type="text" placeholder="Ej: Av. Principal / Punto de partida" class="w-full mt-1 px-3 py-2 rounded-xl bg-[#f4fafa] text-xs text-gray-800 border border-gray-200 focus:outline-none focus:border-[#00B4B4]" />
         </div>
-      </div>
 
-      <div class="flex items-center gap-2">
-        <input
-          id="clienteTelefono"
-          type="tel"
-          placeholder="Teléfono / WhatsApp"
-          value="04120000000"
-          class="text-xs bg-white px-2.5 py-2 rounded-xl border border-gray-100 shadow-sm w-28 focus:outline-none focus:border-[#5B4FE9]"
-        />
-      </div>
-    </div>
-
-    <!-- Tarjeta principal tipo "Maple Square / Pickup" -->
-    <div class="bg-white rounded-3xl p-3.5 shadow-sm border border-gray-100 mb-4">
-      <div class="flex items-center justify-between mb-2.5 px-1">
         <div>
-          <h2 class="font-bold text-gray-800 text-base">Solicitar Servicio</h2>
-          <p class="text-xs text-gray-400">Toca el mapa para mover tu punto</p>
+          <label class="text-[10px] font-bold text-gray-400 uppercase">Destino (Entrega)</label>
+          <input id="destino" type="text" placeholder="Ej: Centro Comercial / Destino final" oninput="calcularTarifa()" class="w-full mt-1 px-3 py-2 rounded-xl bg-[#f4fafa] text-xs text-gray-800 border border-gray-200 focus:outline-none focus:border-[#00B4B4]" />
         </div>
-        <span id="tarifaPreview" class="bg-[#5B4FE9]/10 text-[#5B4FE9] font-extrabold px-3 py-1 rounded-full text-sm">
-          $2.50
-        </span>
+
+        <div id="cajaDelivery" class="hidden">
+          <label class="text-[10px] font-bold text-gray-400 uppercase">Detalle del envío</label>
+          <textarea id="detalleDelivery" rows="2" placeholder="¿Qué lleva el paquete y quién recibe?" class="w-full mt-1 px-3 py-2 rounded-xl bg-[#f4fafa] text-xs text-gray-800 border border-gray-200 focus:outline-none focus:border-[#00B4B4]"></textarea>
+        </div>
+
+        <button type="button" id="btnSolicitar" onclick="crearServicio()" class="w-full bg-[#00B4B4] hover:bg-[#009696] text-white font-bold py-3 rounded-full shadow-md transition text-sm">
+          Confirmar en Gruppy
+        </button>
+
+        <p id="mensajeEstado" class="text-center text-xs font-semibold text-gray-500"></p>
       </div>
 
-      <!-- Mapa -->
-      <div id="map"></div>
+      <!-- Tarjeta de Servicio Activo -->
+      <div id="panelViajeActivo" class="hidden bg-white rounded-3xl p-4 shadow-lg border-2 border-[#00B4B4] mb-3">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-extrabold uppercase text-[#008b8b]">Servicio Gruppy</span>
+          <span id="badgeEstadoViaje" class="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-700">Buscando</span>
+        </div>
 
-      <!-- Badges rápidos -->
-      <div class="grid grid-cols-3 gap-2 mt-3 text-center text-xs">
-        <div class="bg-[#F8F9FE] py-2 rounded-xl font-medium text-gray-600">⚡ ~4 min</div>
-        <div class="bg-[#F8F9FE] py-2 rounded-xl font-medium text-gray-600">🪖 Casco / Caja</div>
-        <div class="bg-[#F8F9FE] py-2 rounded-xl font-medium text-gray-600">📍 GPS Activo</div>
-      </div>
-    </div>
+        <p id="infoRutaViaje" class="text-xs font-bold text-gray-800 mb-2"></p>
 
-    <!-- Selector Tipo de Servicio (2 tarjetas como en la imagen) -->
-    <div class="grid grid-cols-2 gap-3 mb-4">
-      <button
-        type="button"
-        id="btnTipoPasajero"
-        onclick="seleccionarTipo('Moto Pasajero')"
-        class="bg-[#5B4FE9] text-white rounded-2xl p-3.5 text-left shadow-md transition active:scale-95"
-      >
-        <div class="text-xl mb-1">🏍️</div>
-        <div class="font-bold text-sm">Moto Pasajero</div>
-        <div class="text-xs opacity-80">1 pasajero • Desde $2.50</div>
-      </button>
-
-      <button
-        type="button"
-        id="btnTipoDelivery"
-        onclick="seleccionarTipo('Delivery')"
-        class="bg-white text-gray-800 rounded-2xl p-3.5 text-left shadow-sm border border-gray-100 transition active:scale-95"
-      >
-        <div class="text-xl mb-1">📦</div>
-        <div class="font-bold text-sm">Delivery</div>
-        <div class="text-xs text-gray-400">Paquetes • Desde $2.00</div>
-      </button>
-    </div>
-
-    <!-- Formulario Origen / Destino / Detalle -->
-    <div class="bg-white rounded-3xl p-4 shadow-sm border border-gray-100 space-y-3 mb-4">
-      <div>
-        <label class="text-[11px] font-semibold text-gray-400 uppercase">Punto de recogida (Origen)</label>
-        <input
-          id="origen"
-          type="text"
-          placeholder="Ej: Plaza Bolívar / Av. Principal"
-          class="w-full mt-1 px-3 py-2 rounded-xl bg-[#F8F9FE] text-sm text-gray-800 border border-gray-200 focus:outline-none focus:border-[#5B4FE9]"
-        />
-      </div>
-
-      <div>
-        <label class="text-[11px] font-semibold text-gray-400 uppercase">Destino / Entrega</label>
-        <input
-          id="destino"
-          type="text"
-          placeholder="Ej: Centro Comercial / Urb. Los Robles"
-          oninput="calcularTarifa()"
-          class="w-full mt-1 px-3 py-2 rounded-xl bg-[#F8F9FE] text-sm text-gray-800 border border-gray-200 focus:outline-none focus:border-[#5B4FE9]"
-        />
-      </div>
-
-      <div id="cajaDelivery" class="hidden">
-        <label class="text-[11px] font-semibold text-gray-400 uppercase">Detalle del envío (qué lleva y quién recibe)</label>
-        <textarea
-          id="detalleDelivery"
-          rows="2"
-          placeholder="Ej: Caja pequeña de comida, paga en destino..."
-          class="w-full mt-1 px-3 py-2 rounded-xl bg-[#F8F9FE] text-sm text-gray-800 border border-gray-200 focus:outline-none focus:border-[#5B4FE9]"
-        ></textarea>
-      </div>
-
-      <button
-        type="button"
-        id="btnSolicitar"
-        onclick="crearServicio()"
-        class="w-full bg-[#5B4FE9] hover:bg-[#493dd6] text-white font-bold py-3.5 rounded-2xl shadow-lg transition active:scale-[0.99]"
-      >
-        Confirmar Solicitud
-      </button>
-
-      <p id="mensajeEstado" class="text-center text-xs font-medium text-gray-500"></p>
-    </div>
-
-    <!-- Tarjeta de Servicio Activo / Conductor Asignado -->
-    <div id="panelViajeActivo" class="hidden bg-white rounded-3xl p-4 shadow-md border-2 border-[#5B4FE9]/20 mb-4">
-      <div class="flex items-center justify-between mb-2">
-        <span class="text-xs font-bold uppercase tracking-wider text-[#5B4FE9]">Estado del servicio</span>
-        <span id="badgeEstadoViaje" class="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-700">
-          Buscando
-        </span>
-      </div>
-
-      <p id="infoRutaViaje" class="text-sm font-semibold text-gray-800 mb-3"></p>
-
-      <div id="infoConductorBox" class="hidden bg-[#F8F9FE] rounded-2xl p-3 border border-gray-100">
-        <p class="text-xs text-gray-400">Motorizado asignado</p>
-        <p id="conductorNombreTxt" class="font-bold text-gray-800 text-sm"></p>
-        <p id="conductorMotoTxt" class="text-xs text-gray-600"></p>
-        <div class="flex gap-2 mt-3">
-          <a id="btnLlamar" href="#" class="flex-1 text-center bg-[#5B4FE9] text-white text-xs font-bold py-2 rounded-xl">
-            📞 Llamar
-          </a>
-          <a id="btnWhatsApp" href="#" target="_blank" class="flex-1 text-center bg-emerald-500 text-white text-xs font-bold py-2 rounded-xl">
-            💬 WhatsApp
-          </a>
+        <div id="infoConductorBox" class="hidden bg-[#f4fafa] rounded-2xl p-3 border border-[#00B4B4]/20">
+          <p class="text-[11px] text-gray-400">Motorizado Gruppy asignado</p>
+          <p id="conductorNombreTxt" class="font-bold text-gray-800 text-sm"></p>
+          <p id="conductorMotoTxt" class="text-xs text-gray-600"></p>
+          <div class="flex gap-2 mt-2.5">
+            <a id="btnLlamar" href="#" class="flex-1 text-center bg-[#00B4B4] text-white text-xs font-bold py-2 rounded-full">📞 Llamar</a>
+            <a id="btnWhatsApp" href="#" target="_blank" class="flex-1 text-center bg-emerald-500 text-white text-xs font-bold py-2 rounded-full">💬 WhatsApp</a>
+          </div>
         </div>
       </div>
     </div>
 
-    <!-- Menú inferior flotante tipo píldora -->
-    <nav class="fixed bottom-4 left-1/2 -translate-x-1/2 w-[90%] max-w-sm bg-[#5B4FE9] text-white rounded-full px-5 py-3 shadow-xl flex items-center justify-between text-xs font-semibold z-20">
-      <a href="/index.html" class="flex items-center gap-1.5 bg-white/20 px-3 py-1.5 rounded-full">
+    <!-- Menú inferior flotante -->
+    <nav class="fixed bottom-4 left-1/2 -translate-x-1/2 w-[90%] max-w-sm bg-[#008b8b] text-white rounded-full px-5 py-3 shadow-2xl border border-white/30 flex items-center justify-between text-xs font-bold z-20">
+      <a href="/index.html" class="flex items-center gap-1.5 bg-white text-[#008b8b] px-3.5 py-1.5 rounded-full">
         <span>🏠</span>
         <span>Pasajero</span>
       </a>
-      <a href="/conductor.html" class="flex items-center gap-1.5 opacity-85 hover:opacity-100">
+      <a href="/conductor.html" class="flex items-center gap-1.5 text-white/90 hover:text-white">
         <span>🛵</span>
         <span>Conductor</span>
       </a>
@@ -188,34 +222,135 @@
   </div>
 
   <script>
+    let coordsIniciales = [10.4806, -66.9036];
+    let modoAuth = 'login';
+    let usuarioActual = null;
     let tipoServicioActual = 'Moto Pasajero';
     let tarifaActual = 2.50;
     let servicioActivoId = null;
     let intervaloConsulta = null;
+    let map = null;
+    let marker = null;
 
-    // Inicializar mapa
-    const map = L.map('map').setView([10.4806, -66.9036], 13);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '© OpenStreetMap'
-    }).addTo(map);
-
-    let marker = L.marker([10.4806, -66.9036], { draggable: true }).addTo(map);
-
-    // Intentar ubicar al usuario con GPS del navegador
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition((pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        map.setView([lat, lng], 15);
-        marker.setLatLng([lat, lng]);
-        document.getElementById('origen').value = `GPS: ${lat.toFixed(4)}, ${lng.toFixed(4)}`;
-      });
+    function detectarUbicacionInicial() {
+      const msg = document.getElementById('estadoGeoInicial');
+      if (!navigator.geolocation) {
+        msg.textContent = 'GPS no disponible; puedes continuar al acceso.';
+        return;
+      }
+      msg.textContent = 'Obteniendo ubicación...';
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          coordsIniciales = [pos.coords.latitude, pos.coords.longitude];
+          msg.textContent = '¡Ubicación detectada!';
+          setTimeout(irALogin, 400);
+        },
+        () => {
+          msg.textContent = 'No se dio permiso GPS; pasando al acceso...';
+          setTimeout(irALogin, 600);
+        }
+      );
     }
 
-    map.on('click', (e) => {
-      marker.setLatLng(e.latlng);
-      document.getElementById('origen').value = `Punto: ${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)}`;
-    });
+    function irALogin() {
+      document.getElementById('vistaBienvenida').classList.add('hidden');
+      document.getElementById('vistaAuth').classList.remove('hidden');
+    }
+
+    function cambiarModoAuth(modo) {
+      modoAuth = modo;
+      const tabLogin = document.getElementById('tabLogin');
+      const tabReg = document.getElementById('tabRegistro');
+      const campoNombre = document.getElementById('campoNombreAuth');
+      const btnSubmit = document.getElementById('btnAuthSubmit');
+      document.getElementById('authError').textContent = '';
+
+      if (modo === 'login') {
+        tabLogin.className = 'py-2 rounded-lg text-xs font-bold bg-[#00B4B4] text-white transition';
+        tabReg.className = 'py-2 rounded-lg text-xs font-bold text-gray-600 transition';
+        campoNombre.classList.add('hidden');
+        btnSubmit.textContent = 'Entrar a Gruppy';
+      } else {
+        tabReg.className = 'py-2 rounded-lg text-xs font-bold bg-[#00B4B4] text-white transition';
+        tabLogin.className = 'py-2 rounded-lg text-xs font-bold text-gray-600 transition';
+        campoNombre.classList.remove('hidden');
+        btnSubmit.textContent = 'Crear Cuenta en Gruppy';
+      }
+    }
+
+    async function procesarAuth() {
+      const nombre = document.getElementById('authNombre').value.trim();
+      const telefono = document.getElementById('authTelefono').value.trim();
+      const clave = document.getElementById('authClave').value.trim();
+      const errBox = document.getElementById('authError');
+      const btn = document.getElementById('btnAuthSubmit');
+
+      errBox.textContent = '';
+      btn.disabled = true;
+      btn.textContent = 'Verificando...';
+
+      try {
+        const res = await fetch('/api/auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            accion: modoAuth,
+            nombre,
+            telefono,
+            clave,
+            rol: 'Pasajero'
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Error de autenticación');
+
+        localStorage.setItem('gruppy_pasajero', JSON.stringify(data.usuario));
+        iniciarSesionUI(data.usuario);
+      } catch (err) {
+        errBox.textContent = err.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = modoAuth === 'login' ? 'Entrar a Gruppy' : 'Crear Cuenta en Gruppy';
+      }
+    }
+
+    function iniciarSesionUI(user) {
+      usuarioActual = user;
+      document.getElementById('vistaBienvenida').classList.add('hidden');
+      document.getElementById('vistaAuth').classList.add('hidden');
+      document.getElementById('vistaApp').classList.remove('hidden');
+      document.getElementById('saludoNombre').textContent = `${user.nombre} • ${user.telefono}`;
+      document.getElementById('avatarIniciales').textContent = user.nombre.slice(0, 2).toUpperCase();
+
+      if (!map) {
+        inicializarMapa();
+      } else {
+        setTimeout(() => map.invalidateSize(), 200);
+      }
+    }
+
+    function cerrarSesion() {
+      localStorage.removeItem('gruppy_pasajero');
+      usuarioActual = null;
+      if (intervaloConsulta) clearInterval(intervaloConsulta);
+      document.getElementById('vistaApp').classList.add('hidden');
+      document.getElementById('vistaAuth').classList.remove('hidden');
+    }
+
+    function inicializarMapa() {
+      map = L.map('map').setView(coordsIniciales, 14);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© OpenStreetMap'
+      }).addTo(map);
+
+      marker = L.marker(coordsIniciales, { draggable: true }).addTo(map);
+      document.getElementById('origen').value = `Punto: ${coordsIniciales[0].toFixed(4)}, ${coordsIniciales[1].toFixed(4)}`;
+
+      map.on('click', (e) => {
+        marker.setLatLng(e.latlng);
+        document.getElementById('origen').value = `Punto: ${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)}`;
+      });
+    }
 
     function seleccionarTipo(tipo) {
       tipoServicioActual = tipo;
@@ -224,12 +359,12 @@
       const cajaDelivery = document.getElementById('cajaDelivery');
 
       if (tipo === 'Moto Pasajero') {
-        btnPasajero.className = 'bg-[#5B4FE9] text-white rounded-2xl p-3.5 text-left shadow-md transition active:scale-95';
-        btnDelivery.className = 'bg-white text-gray-800 rounded-2xl p-3.5 text-left shadow-sm border border-gray-100 transition active:scale-95';
+        btnPasajero.className = 'bg-white text-[#008b8b] border-2 border-[#008b8b] rounded-2xl p-3 text-left shadow transition active:scale-95';
+        btnDelivery.className = 'bg-white/90 text-gray-700 rounded-2xl p-3 text-left shadow transition active:scale-95';
         cajaDelivery.classList.add('hidden');
       } else {
-        btnDelivery.className = 'bg-[#5B4FE9] text-white rounded-2xl p-3.5 text-left shadow-md transition active:scale-95';
-        btnPasajero.className = 'bg-white text-gray-800 rounded-2xl p-3.5 text-left shadow-sm border border-gray-100 transition active:scale-95';
+        btnDelivery.className = 'bg-white text-[#008b8b] border-2 border-[#008b8b] rounded-2xl p-3 text-left shadow transition active:scale-95';
+        btnPasajero.className = 'bg-white/90 text-gray-700 rounded-2xl p-3 text-left shadow transition active:scale-95';
         cajaDelivery.classList.remove('hidden');
       }
       calcularTarifa();
@@ -244,8 +379,7 @@
     }
 
     async function crearServicio() {
-      const nombre = document.getElementById('clienteNombre').value.trim() || 'Cliente';
-      const telefono = document.getElementById('clienteTelefono').value.trim() || 'Sin teléfono';
+      if (!usuarioActual) return;
       const origen = document.getElementById('origen').value.trim();
       const destino = document.getElementById('destino').value.trim();
       const detalle = document.getElementById('detalleDelivery').value.trim();
@@ -253,13 +387,13 @@
       const btn = document.getElementById('btnSolicitar');
 
       if (!origen || !destino) {
-        msg.textContent = 'Por favor completa el punto de recogida y el destino.';
+        msg.textContent = 'Completa el origen y el destino.';
         msg.className = 'text-center text-xs font-semibold text-red-500';
         return;
       }
 
       btn.disabled = true;
-      btn.textContent = 'Enviando solicitud...';
+      btn.textContent = 'Enviando a Gruppy...';
       msg.textContent = '';
 
       try {
@@ -268,8 +402,8 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             fields: {
-              Cliente_Nombre: nombre,
-              Cliente_Telefono: telefono,
+              Cliente_Nombre: usuarioActual.nombre,
+              Cliente_Telefono: usuarioActual.telefono,
               Tipo_Servicio: tipoServicioActual,
               Origen: origen,
               Destino: destino,
@@ -286,7 +420,7 @@
         const creado = data.records[0];
         servicioActivoId = creado.id;
 
-        msg.textContent = '¡Solicitud enviada! Buscando motorizado disponible...';
+        msg.textContent = '¡Solicitud enviada! Buscando motorizado Gruppy...';
         msg.className = 'text-center text-xs font-semibold text-emerald-600';
 
         mostrarPanelActivo(creado.fields);
@@ -296,7 +430,7 @@
         msg.className = 'text-center text-xs font-semibold text-red-500';
       } finally {
         btn.disabled = false;
-        btn.textContent = 'Confirmar Solicitud';
+        btn.textContent = 'Confirmar en Gruppy';
       }
     }
 
@@ -333,6 +467,13 @@
           }
         } catch (_) {}
       }, 5000);
+    }
+
+    const sesionGuardada = localStorage.getItem('gruppy_pasajero');
+    if (sesionGuardada) {
+      try {
+        iniciarSesionUI(JSON.parse(sesionGuardada));
+      } catch (_) {}
     }
   </script>
 </body>
