@@ -1,246 +1,169 @@
-// Usa tu instancia de mapa ya creada (por ejemplo: map)
-// Si ya defines TARIFA_BASE, PRECIO_POR_KM y TARIFA_MINIMA en otro lado, se respetan;
-// si no, toma estos valores por defecto para que nunca lance ReferenceError.
-const _tarifaBase = typeof TARIFA_BASE !== 'undefined' ? TARIFA_BASE : 1.0;
-const _precioPorKm = typeof PRECIO_POR_KM !== 'undefined' ? PRECIO_POR_KM : 0.65;
-const _tarifaMinima = typeof TARIFA_MINIMA !== 'undefined' ? TARIFA_MINIMA : 1.5;
+const crypto = require('crypto');
 
-let puntoA = null;
-let puntoB = null;
-let markerA = null;
-let markerB = null;
-let rutaLayer = null;
-let ultimaCotizacion = null;
-const _timersBusqueda = { A: null, B: null };
-
-function formatearEtiquetaCorta(item, fallback = '') {
-  if (!item || !item.display_name) return fallback;
-  const partes = String(item.display_name)
-    .split(',')
-    .map((p) => p.trim())
-    .filter(Boolean);
-  // Prioriza nombre del lugar/POIs si existe y toma las primeras 3 partes útiles
-  const principal = item.name && !partes[0].toLowerCase().includes(String(item.name).toLowerCase())
-    ? [item.name, ...partes.slice(0, 2)]
-    : partes.slice(0, 3);
-  return principal.join(', ') || fallback;
+function hashClave(clave) {
+  return crypto.createHash('sha256').update(String(clave)).digest('hex');
 }
 
-async function buscarLugar(consulta) {
-  const limpia = String(consulta || '').trim();
-  if (limpia.length < 3) return [];
-
-  // Añade contexto regional si el usuario no escribió Venezuela / La Guaira / Vargas
-  const tieneContexto = /venezuela|la guaira|vargas|catia la mar|caraballeda|maiquetia/i.test(limpia);
-  const queryFinal = tieneContexto ? limpia : `${limpia}, Catia La Mar, La Guaira, Venezuela`;
-
-  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=4&addressdetails=1&accept-language=es&q=${encodeURIComponent(queryFinal)}`;
-  const res = await fetch(url);
-  if (!res.ok) return [];
-  return await res.json();
+function normalizarTelefono(tel) {
+  return String(tel || '').replace(/\D/g, '');
 }
 
-async function geocodificarInverso(lat, lng) {
+module.exports = async function handler(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+  if (req.method === 'OPTIONS') {
+    return res.status(200).end();
+  }
+
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Método no permitido. Usa POST.' });
+  }
+
   try {
-    const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&accept-language=es`;
-    const res = await fetch(url);
-    const data = await res.json();
-    return data.display_name
-      ? data.display_name.split(',').slice(0, 3).map((s) => s.trim()).join(', ')
-      : `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-  } catch {
-    return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-  }
-}
+    const baseId = (process.env.AIRTABLE_BASE_ID || '').trim();
+    const token = (process.env.AIRTABLE_TOKEN || '').trim();
+    const usuariosTableId = 'tblCzwRdwjK4tPM3Y';
 
-function renderSugerencias(tipo, resultados, inputEl) {
-  const contenedorId = tipo === 'A' ? 'sugerenciasOrigen' : 'sugerenciasDestino';
-  const contenedor = document.getElementById(contenedorId);
-  if (!contenedor) return;
-
-  contenedor.innerHTML = '';
-  if (!resultados || !resultados.length) return;
-
-  resultados.forEach((item) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    const etiqueta = formatearEtiquetaCorta(item, 'Ubicación encontrada');
-    btn.textContent = etiqueta;
-    btn.style.display = 'block';
-    btn.style.width = '100%';
-    btn.style.textAlign = 'left';
-    btn.style.marginTop = '4px';
-    btn.style.padding = '6px 8px';
-    btn.style.cursor = 'pointer';
-
-    btn.addEventListener('click', () => {
-      if (inputEl) inputEl.value = etiqueta;
-      contenedor.innerHTML = '';
-      fijarPunto(tipo, item.lat, item.lon, etiqueta);
-    });
-
-    contenedor.appendChild(btn);
-  });
-}
-
-async function resolverDireccionEnMapa(tipo, texto, mostrarOpciones = true) {
-  const limpia = String(texto || '').trim();
-  if (limpia.length < 3) return;
-
-  const confirmEl = document.getElementById(tipo === 'A' ? 'confirmacionA' : 'confirmacionB');
-  if (confirmEl) confirmEl.textContent = `Buscando "${limpia}" en el mapa...`;
-
-  const resultados = await buscarLugar(limpia);
-  const inputEl = document.getElementById(tipo === 'A' ? 'inputOrigen' : 'inputDestino');
-
-  if (!resultados.length) {
-    if (confirmEl) {
-      confirmEl.textContent = `No encontré "${limpia}". Prueba con otra referencia o arrastra el pin en el mapa.`;
-    }
-    return;
-  }
-
-  const mejor = resultados[0];
-  const etiqueta = formatearEtiquetaCorta(mejor, limpia);
-
-  if (mostrarOpciones && resultados.length > 1) {
-    renderSugerencias(tipo, resultados, inputEl);
-  } else {
-    const cont = document.getElementById(tipo === 'A' ? 'sugerenciasOrigen' : 'sugerenciasDestino');
-    if (cont) cont.innerHTML = '';
-  }
-
-  fijarPunto(tipo, mejor.lat, mejor.lon, etiqueta);
-}
-
-function fijarPunto(tipo, lat, lng, etiquetaVisible, centrarSoloEste = false) {
-  const coord = { lat: Number(lat), lng: Number(lng) };
-  const esOrigen = tipo === 'A';
-
-  if (esOrigen) {
-    puntoA = coord;
-    if (!markerA) {
-      markerA = L.marker([coord.lat, coord.lng], { draggable: true }).addTo(map);
-      markerA.on('dragend', async (e) => {
-        const pos = e.target.getLatLng();
-        puntoA = { lat: pos.lat, lng: pos.lng };
-        const nombreCercano = await geocodificarInverso(pos.lat, pos.lng);
-        const inputEl = document.getElementById('inputOrigen');
-        if (inputEl) inputEl.value = nombreCercano;
-        actualizarConfirmacion('A', nombreCercano);
-        if (puntoA && puntoB) trazarRutaYPrecio();
+    if (!baseId || !token) {
+      return res.status(500).json({
+        error: 'Faltan variables de entorno AIRTABLE_BASE_ID o AIRTABLE_TOKEN en Vercel.'
       });
-    } else {
-      markerA.setLatLng([coord.lat, coord.lng]);
     }
-    markerA.bindPopup(`<b>Origen (A):</b><br>${etiquetaVisible}`).openPopup();
-    actualizarConfirmacion('A', etiquetaVisible);
-  } else {
-    puntoB = coord;
-    if (!markerB) {
-      markerB = L.marker([coord.lat, coord.lng], { draggable: true }).addTo(map);
-      markerB.on('dragend', async (e) => {
-        const pos = e.target.getLatLng();
-        puntoB = { lat: pos.lat, lng: pos.lng };
-        const nombreCercano = await geocodificarInverso(pos.lat, pos.lng);
-        const inputEl = document.getElementById('inputDestino');
-        if (inputEl) inputEl.value = nombreCercano;
-        actualizarConfirmacion('B', nombreCercano);
-        if (puntoA && puntoB) trazarRutaYPrecio();
+
+    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+    const accion = String(body.accion || '').trim().toLowerCase();
+    const nombre = String(body.nombre || '').trim();
+    const telefonoLimpio = normalizarTelefono(body.telefono);
+    const clave = String(body.clave || '').trim();
+    const rol = String(body.rol || 'Pasajero').trim();
+    const motoPlaca = String(body.motoPlaca || body.moto_placa || '').trim();
+
+    if (!accion || !telefonoLimpio || !clave) {
+      return res.status(400).json({
+        error: 'Faltan datos obligatorios: accion, telefono o clave.'
       });
-    } else {
-      markerB.setLatLng([coord.lat, coord.lng]);
     }
-    markerB.bindPopup(`<b>Destino (B):</b><br>${etiquetaVisible}`).openPopup();
-    actualizarConfirmacion('B', etiquetaVisible);
-  }
 
-  if (puntoA && puntoB && !centrarSoloEste) {
-    trazarRutaYPrecio();
-  } else {
-    map.setView([coord.lat, coord.lng], 16);
-  }
-}
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    };
 
-function actualizarConfirmacion(tipo, texto) {
-  const el = document.getElementById(tipo === 'A' ? 'confirmacionA' : 'confirmacionB');
-  if (el) el.textContent = `Confirmado en mapa: ${texto} (puedes arrastrar el pin)`;
-}
+    const baseUrl = `https://api.airtable.com/v0/${baseId}/${usuariosTableId}`;
 
-async function trazarRutaYPrecio() {
-  if (!puntoA || !puntoB) return;
+    // Buscar registros existentes y filtrar por teléfono normalizado
+    const listRes = await fetch(`${baseUrl}?pageSize=100`, {
+      method: 'GET',
+      headers
+    });
+    const listData = await listRes.json();
 
-  const url = `https://router.project-osrm.org/route/v1/driving/${puntoA.lng},${puntoA.lat};${puntoB.lng},${puntoB.lat}?overview=full&geometries=geojson`;
-  const res = await fetch(url);
-  const data = await res.json();
-  if (data.code !== 'Ok' || !data.routes?.length) return;
+    if (!listRes.ok) {
+      return res.status(listRes.status).json({
+        error: `Airtable: ${listData.error?.message || listData.error?.type || JSON.stringify(listData)}`
+      });
+    }
 
-  const route = data.routes[0];
-  const km = route.distance / 1000;
-  const duracionMin = Math.max(1, Math.round(route.duration / 60));
-  const precio = Math.max(_tarifaMinima, _tarifaBase + km * _precioPorKm);
+    const records = Array.isArray(listData.records) ? listData.records : [];
+    const existente = records.find((r) => {
+      const telCampo = normalizarTelefono(r.fields?.Telefono);
+      return telCampo && telCampo === telefonoLimpio;
+    });
 
-  ultimaCotizacion = {
-    puntoA,
-    puntoB,
-    distanciaKm: Number(km.toFixed(2)),
-    duracionMin,
-    precioEstimado: Number(precio.toFixed(2))
-  };
+    const claveHash = hashClave(clave);
 
-  if (rutaLayer) map.removeLayer(rutaLayer);
-  rutaLayer = L.geoJSON(route.geometry, { style: { weight: 5, opacity: 0.85 } }).addTo(map);
-  map.fitBounds(rutaLayer.getBounds(), { padding: [35, 35] });
-
-  // Actualiza aquí tus elementos de km y precio en pantalla
-  const elKm = document.getElementById('textoDistancia');
-  const elPrecio = document.getElementById('textoPrecio');
-  const elTiempo = document.getElementById('textoTiempo');
-  if (elKm) elKm.textContent = `${km.toFixed(2)} km`;
-  if (elPrecio) elPrecio.textContent = `$${precio.toFixed(2)}`;
-  if (elTiempo) elTiempo.textContent = `${duracionMin} min`;
-}
-
-function inicializarBuscadorDirecciones() {
-  const configCampos = [
-    { tipo: 'A', inputId: 'inputOrigen' },
-    { tipo: 'B', inputId: 'inputDestino' }
-  ];
-
-  configCampos.forEach(({ tipo, inputId }) => {
-    const input = document.getElementById(inputId);
-    if (!input) return;
-
-    input.addEventListener('input', () => {
-      clearTimeout(_timersBusqueda[tipo]);
-      const valor = input.value;
-      if (valor.trim().length < 3) {
-        const cont = document.getElementById(tipo === 'A' ? 'sugerenciasOrigen' : 'sugerenciasDestino');
-        if (cont) cont.innerHTML = '';
-        return;
+    // REGISTRO
+    if (accion === 'registro') {
+      if (!nombre) {
+        return res.status(400).json({ error: 'El nombre es obligatorio para crear una cuenta.' });
       }
-      _timersBusqueda[tipo] = setTimeout(() => {
-        resolverDireccionEnMapa(tipo, valor, true);
-      }, 500);
-    });
 
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        clearTimeout(_timersBusqueda[tipo]);
-        resolverDireccionEnMapa(tipo, input.value, true);
+      if (existente) {
+        return res.status(409).json({
+          error: 'Ya existe una cuenta registrada con ese número de teléfono.'
+        });
       }
-    });
 
-    input.addEventListener('change', () => {
-      clearTimeout(_timersBusqueda[tipo]);
-      resolverDireccionEnMapa(tipo, input.value, true);
-    });
-  });
-}
+      const camposCrear = {
+        Nombre: nombre,
+        Telefono: telefonoLimpio,
+        Clave_Hash: claveHash,
+        Rol: rol || 'Pasajero',
+        Estado_Cuenta: 'Activo'
+      };
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', inicializarBuscadorDirecciones);
-} else {
-  inicializarBuscadorDirecciones();
-}
+      if (motoPlaca) {
+        camposCrear.Moto_Placa = motoPlaca;
+      }
+
+      const createRes = await fetch(baseUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ fields: camposCrear })
+      });
+
+      const createData = await createRes.json();
+
+      if (!createRes.ok) {
+        return res.status(createRes.status).json({
+          error: `Error al crear usuario en Airtable: ${createData.error?.message || JSON.stringify(createData)}`
+        });
+      }
+
+      const f = createData.fields || {};
+      return res.status(200).json({
+        ok: true,
+        mensaje: 'Cuenta creada exitosamente.',
+        usuario: {
+          id: createData.id,
+          nombre: f.Nombre || nombre,
+          telefono: f.Telefono || telefonoLimpio,
+          rol: f.Rol || rol,
+          motoPlaca: f.Moto_Placa || motoPlaca || '',
+          estadoCuenta: f.Estado_Cuenta || 'Activo'
+        }
+      });
+    }
+
+    // LOGIN
+    if (accion === 'login') {
+      if (!existente) {
+        return res.status(404).json({
+          error: 'Cuenta no encontrada con ese número de teléfono.'
+        });
+      }
+
+      const f = existente.fields || {};
+      const hashGuardado = String(f.Clave_Hash || '').trim();
+
+      if (!hashGuardado || hashGuardado !== claveHash) {
+        return res.status(401).json({
+          error: 'Clave incorrecta.'
+        });
+      }
+
+      return res.status(200).json({
+        ok: true,
+        mensaje: 'Inicio de sesión exitoso.',
+        usuario: {
+          id: existente.id,
+          nombre: f.Nombre || '',
+          telefono: f.Telefono || telefonoLimpio,
+          rol: f.Rol || 'Pasajero',
+          motoPlaca: f.Moto_Placa || '',
+          estadoCuenta: f.Estado_Cuenta || 'Activo'
+        }
+      });
+    }
+
+    return res.status(400).json({
+      error: 'Acción no válida. Usa "registro" o "login".'
+    });
+  } catch (err) {
+    return res.status(500).json({
+      error: `Error interno del servidor: ${err.message || String(err)}`
+    });
+  }
+};
