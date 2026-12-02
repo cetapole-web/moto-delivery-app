@@ -1,481 +1,246 @@
-<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Gruppy — Pasajero & Delivery</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Pacifico&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <style>
-    body {
-      background-color: #d8eff0;
-      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+// Usa tu instancia de mapa ya creada (por ejemplo: map)
+// Si ya defines TARIFA_BASE, PRECIO_POR_KM y TARIFA_MINIMA en otro lado, se respetan;
+// si no, toma estos valores por defecto para que nunca lance ReferenceError.
+const _tarifaBase = typeof TARIFA_BASE !== 'undefined' ? TARIFA_BASE : 1.0;
+const _precioPorKm = typeof PRECIO_POR_KM !== 'undefined' ? PRECIO_POR_KM : 0.65;
+const _tarifaMinima = typeof TARIFA_MINIMA !== 'undefined' ? TARIFA_MINIMA : 1.5;
+
+let puntoA = null;
+let puntoB = null;
+let markerA = null;
+let markerB = null;
+let rutaLayer = null;
+let ultimaCotizacion = null;
+const _timersBusqueda = { A: null, B: null };
+
+function formatearEtiquetaCorta(item, fallback = '') {
+  if (!item || !item.display_name) return fallback;
+  const partes = String(item.display_name)
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  // Prioriza nombre del lugar/POIs si existe y toma las primeras 3 partes útiles
+  const principal = item.name && !partes[0].toLowerCase().includes(String(item.name).toLowerCase())
+    ? [item.name, ...partes.slice(0, 2)]
+    : partes.slice(0, 3);
+  return principal.join(', ') || fallback;
+}
+
+async function buscarLugar(consulta) {
+  const limpia = String(consulta || '').trim();
+  if (limpia.length < 3) return [];
+
+  // Añade contexto regional si el usuario no escribió Venezuela / La Guaira / Vargas
+  const tieneContexto = /venezuela|la guaira|vargas|catia la mar|caraballeda|maiquetia/i.test(limpia);
+  const queryFinal = tieneContexto ? limpia : `${limpia}, Catia La Mar, La Guaira, Venezuela`;
+
+  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=4&addressdetails=1&accept-language=es&q=${encodeURIComponent(queryFinal)}`;
+  const res = await fetch(url);
+  if (!res.ok) return [];
+  return await res.json();
+}
+
+async function geocodificarInverso(lat, lng) {
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&accept-language=es`;
+    const res = await fetch(url);
+    const data = await res.json();
+    return data.display_name
+      ? data.display_name.split(',').slice(0, 3).map((s) => s.trim()).join(', ')
+      : `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+  } catch {
+    return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+  }
+}
+
+function renderSugerencias(tipo, resultados, inputEl) {
+  const contenedorId = tipo === 'A' ? 'sugerenciasOrigen' : 'sugerenciasDestino';
+  const contenedor = document.getElementById(contenedorId);
+  if (!contenedor) return;
+
+  contenedor.innerHTML = '';
+  if (!resultados || !resultados.length) return;
+
+  resultados.forEach((item) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    const etiqueta = formatearEtiquetaCorta(item, 'Ubicación encontrada');
+    btn.textContent = etiqueta;
+    btn.style.display = 'block';
+    btn.style.width = '100%';
+    btn.style.textAlign = 'left';
+    btn.style.marginTop = '4px';
+    btn.style.padding = '6px 8px';
+    btn.style.cursor = 'pointer';
+
+    btn.addEventListener('click', () => {
+      if (inputEl) inputEl.value = etiqueta;
+      contenedor.innerHTML = '';
+      fijarPunto(tipo, item.lat, item.lon, etiqueta);
+    });
+
+    contenedor.appendChild(btn);
+  });
+}
+
+async function resolverDireccionEnMapa(tipo, texto, mostrarOpciones = true) {
+  const limpia = String(texto || '').trim();
+  if (limpia.length < 3) return;
+
+  const confirmEl = document.getElementById(tipo === 'A' ? 'confirmacionA' : 'confirmacionB');
+  if (confirmEl) confirmEl.textContent = `Buscando "${limpia}" en el mapa...`;
+
+  const resultados = await buscarLugar(limpia);
+  const inputEl = document.getElementById(tipo === 'A' ? 'inputOrigen' : 'inputDestino');
+
+  if (!resultados.length) {
+    if (confirmEl) {
+      confirmEl.textContent = `No encontré "${limpia}". Prueba con otra referencia o arrastra el pin en el mapa.`;
     }
-    .logo-gruppy {
-      font-family: 'Pacifico', cursive;
-    }
-    #map {
-      height: 220px;
-      width: 100%;
-      border-radius: 20px;
-      z-index: 1;
-    }
-  </style>
-</head>
-<body class="min-h-screen flex justify-center items-start py-4 px-3">
+    return;
+  }
 
-  <div class="w-full max-w-md bg-[#00B4B4] rounded-[36px] shadow-2xl border-4 border-white/80 p-4 pb-24 relative overflow-hidden text-white">
+  const mejor = resultados[0];
+  const etiqueta = formatearEtiquetaCorta(mejor, limpia);
 
-    <!-- ==================== PASO 1: BIENVENIDA + DETECTAR UBICACIÓN ==================== -->
-    <div id="vistaBienvenida" class="pt-4 pb-2 flex flex-col items-center">
-      <div class="logo-gruppy text-4xl text-white drop-shadow mb-3">Gruppy</div>
+  if (mostrarOpciones && resultados.length > 1) {
+    renderSugerencias(tipo, resultados, inputEl);
+  } else {
+    const cont = document.getElementById(tipo === 'A' ? 'sugerenciasOrigen' : 'sugerenciasDestino');
+    if (cont) cont.innerHTML = '';
+  }
 
-      <div class="w-48 h-48 rounded-full bg-white/15 flex items-center justify-center mb-4 p-3">
-        <svg viewBox="0 0 220 160" class="w-full h-full">
-          <circle cx="58" cy="122" r="22" fill="#1e293b" stroke="#ffffff" stroke-width="4"/>
-          <circle cx="58" cy="122" r="9" fill="#94a3b8"/>
-          <circle cx="164" cy="122" r="22" fill="#1e293b" stroke="#ffffff" stroke-width="4"/>
-          <circle cx="164" cy="122" r="9" fill="#94a3b8"/>
-          <path d="M58 122 L92 122 L112 88 L152 88 L164 122" fill="none" stroke="#0f172a" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M76 112 L145 112 L152 84 L106 84 Z" fill="#007a7a"/>
-          <rect x="44" y="54" width="46" height="36" rx="8" fill="#ffffff"/>
-          <text x="67" y="76" text-anchor="middle" fill="#008b8b" font-size="11" font-weight="800">Gruppy</text>
-          <circle cx="114" cy="46" r="13" fill="#fed7aa"/>
-          <path d="M101 44 C101 31, 127 31, 127 44 Z" fill="#0f172a"/>
-          <path d="M102 60 L124 60 L120 84 L98 84 Z" fill="#ffffff"/>
-          <path d="M148 88 L142 58 L154 54" fill="none" stroke="#0f172a" stroke-width="5" stroke-linecap="round"/>
-        </svg>
-      </div>
+  fijarPunto(tipo, mejor.lat, mejor.lon, etiqueta);
+}
 
-      <div class="w-full bg-white text-gray-800 rounded-3xl p-5 shadow-xl text-center">
-        <p class="text-xs font-semibold text-gray-500 mb-3">Gruppy necesita tu ubicación para motos y delivery</p>
-        <button type="button" onclick="detectarUbicacionInicial()" class="w-full bg-[#00B4B4] hover:bg-[#009696] text-white font-bold py-3 rounded-full shadow-md transition active:scale-95 text-sm">
-          📍 Detectar Ubicación
-        </button>
-        <button type="button" onclick="irALogin()" class="w-full mt-2.5 text-xs font-bold text-[#008b8b] hover:underline">
-          Ir directo a Iniciar Sesión / Registro →
-        </button>
-        <p id="estadoGeoInicial" class="text-[11px] text-gray-500 mt-2"></p>
-      </div>
-    </div>
+function fijarPunto(tipo, lat, lng, etiquetaVisible, centrarSoloEste = false) {
+  const coord = { lat: Number(lat), lng: Number(lng) };
+  const esOrigen = tipo === 'A';
 
-    <!-- ==================== PASO 2: LOGIN / REGISTRO ==================== -->
-    <div id="vistaAuth" class="hidden pt-3 pb-2">
-      <div class="text-center mb-4">
-        <div class="logo-gruppy text-4xl text-white drop-shadow">Gruppy</div>
-        <p class="text-xs text-white/90 mt-1 font-medium">Tu cuenta de Pasajero o Delivery</p>
-      </div>
-
-      <div class="bg-white text-gray-800 rounded-3xl p-5 shadow-xl">
-        <h2 class="text-base font-extrabold text-gray-800 mb-0.5">ACCESO A GRUPPY</h2>
-        <p class="text-xs text-gray-400 mb-3">Ingresa con tu teléfono y clave de acceso</p>
-
-        <div class="grid grid-cols-2 bg-[#eef8f8] p-1 rounded-xl mb-4">
-          <button id="tabLogin" type="button" onclick="cambiarModoAuth('login')" class="py-2 rounded-lg text-xs font-bold bg-[#00B4B4] text-white transition">
-            Iniciar Sesión
-          </button>
-          <button id="tabRegistro" type="button" onclick="cambiarModoAuth('registro')" class="py-2 rounded-lg text-xs font-bold text-gray-600 transition">
-            Crear Cuenta
-          </button>
-        </div>
-
-        <div class="space-y-3">
-          <div id="campoNombreAuth" class="hidden">
-            <label class="text-[11px] font-bold text-gray-400 uppercase">Nombre completo</label>
-            <input id="authNombre" type="text" placeholder="Ej: Cesar Poleo" class="w-full mt-1 px-3.5 py-2.5 rounded-xl bg-[#f4fafa] text-sm border border-gray-200 focus:outline-none focus:border-[#00B4B4]" />
-          </div>
-
-          <div>
-            <label class="text-[11px] font-bold text-gray-400 uppercase">Teléfono (Usuario)</label>
-            <input id="authTelefono" type="tel" placeholder="Ej: 04164174877" class="w-full mt-1 px-3.5 py-2.5 rounded-xl bg-[#f4fafa] text-sm border border-gray-200 focus:outline-none focus:border-[#00B4B4]" />
-          </div>
-
-          <div>
-            <label class="text-[11px] font-bold text-gray-400 uppercase">Clave de acceso</label>
-            <input id="authClave" type="password" placeholder="••••••••" class="w-full mt-1 px-3.5 py-2.5 rounded-xl bg-[#f4fafa] text-sm border border-gray-200 focus:outline-none focus:border-[#00B4B4]" />
-          </div>
-
-          <button id="btnAuthSubmit" type="button" onclick="procesarAuth()" class="w-full bg-[#00B4B4] hover:bg-[#009696] disabled:opacity-60 text-white font-bold py-3.5 rounded-full shadow-md transition mt-1 text-sm">
-            Entrar a Gruppy
-          </button>
-
-          <p id="authError" class="text-center text-xs font-semibold text-red-500 min-h-[18px]"></p>
-        </div>
-      </div>
-    </div>
-
-    <!-- ==================== PASO 3: APP PASAJERO ACTIVA ==================== -->
-    <div id="vistaApp" class="hidden text-gray-800">
-      <div class="flex items-center justify-between mb-3 text-white">
-        <div class="flex items-center gap-2.5">
-          <div id="avatarIniciales" class="w-10 h-10 rounded-full bg-white text-[#009696] flex items-center justify-center font-extrabold text-sm shadow">
-            GR
-          </div>
-          <div>
-            <span class="logo-gruppy text-lg leading-none block">Gruppy</span>
-            <p id="saludoNombre" class="font-bold text-xs text-white"></p>
-          </div>
-        </div>
-
-        <button type="button" onclick="cerrarSesion()" class="text-xs font-bold bg-white/20 hover:bg-white/30 text-white px-3 py-1.5 rounded-full">
-          Salir
-        </button>
-      </div>
-
-      <div class="bg-white rounded-3xl p-3.5 shadow-lg mb-3">
-        <div class="flex items-center justify-between mb-2 px-1">
-          <div>
-            <h2 class="font-bold text-gray-800 text-sm">Pedir Moto o Delivery</h2>
-            <p class="text-[11px] text-gray-400">Toca el mapa para ajustar el punto</p>
-          </div>
-          <span id="tarifaPreview" class="bg-[#00B4B4]/15 text-[#008b8b] font-extrabold px-3 py-1 rounded-full text-sm">
-            $2.50
-          </span>
-        </div>
-
-        <div id="map"></div>
-      </div>
-
-      <div class="grid grid-cols-2 gap-2.5 mb-3">
-        <button type="button" id="btnTipoPasajero" onclick="seleccionarTipo('Moto Pasajero')" class="bg-white text-[#008b8b] border-2 border-[#008b8b] rounded-2xl p-3 text-left shadow transition active:scale-95">
-          <div class="text-lg mb-0.5">🏍️</div>
-          <div class="font-extrabold text-xs">Moto Pasajero</div>
-          <div class="text-[11px] text-gray-500">1 pasajero • Desde $2.50</div>
-        </button>
-
-        <button type="button" id="btnTipoDelivery" onclick="seleccionarTipo('Delivery')" class="bg-white/90 text-gray-700 rounded-2xl p-3 text-left shadow transition active:scale-95">
-          <div class="text-lg mb-0.5">📦</div>
-          <div class="font-extrabold text-xs">Delivery</div>
-          <div class="text-[11px] text-gray-500">Paquetes • Desde $2.00</div>
-        </button>
-      </div>
-
-      <div class="bg-white rounded-3xl p-4 shadow-lg space-y-2.5 mb-3">
-        <div>
-          <label class="text-[10px] font-bold text-gray-400 uppercase">Origen (Recogida)</label>
-          <input id="origen" type="text" placeholder="Ej: Av. Principal / Punto de partida" class="w-full mt-1 px-3 py-2 rounded-xl bg-[#f4fafa] text-xs text-gray-800 border border-gray-200 focus:outline-none focus:border-[#00B4B4]" />
-        </div>
-
-        <div>
-          <label class="text-[10px] font-bold text-gray-400 uppercase">Destino (Entrega)</label>
-          <input id="destino" type="text" placeholder="Ej: Centro Comercial / Destino final" oninput="calcularTarifa()" class="w-full mt-1 px-3 py-2 rounded-xl bg-[#f4fafa] text-xs text-gray-800 border border-gray-200 focus:outline-none focus:border-[#00B4B4]" />
-        </div>
-
-        <div id="cajaDelivery" class="hidden">
-          <label class="text-[10px] font-bold text-gray-400 uppercase">Detalle del envío</label>
-          <textarea id="detalleDelivery" rows="2" placeholder="¿Qué lleva el paquete y quién recibe?" class="w-full mt-1 px-3 py-2 rounded-xl bg-[#f4fafa] text-xs text-gray-800 border border-gray-200 focus:outline-none focus:border-[#00B4B4]"></textarea>
-        </div>
-
-        <button type="button" id="btnSolicitar" onclick="crearServicio()" class="w-full bg-[#00B4B4] hover:bg-[#009696] text-white font-bold py-3 rounded-full shadow-md transition text-sm">
-          Confirmar en Gruppy
-        </button>
-
-        <p id="mensajeEstado" class="text-center text-xs font-semibold text-gray-500"></p>
-      </div>
-
-      <div id="panelViajeActivo" class="hidden bg-white rounded-3xl p-4 shadow-lg border-2 border-[#00B4B4] mb-3">
-        <div class="flex items-center justify-between mb-2">
-          <span class="text-xs font-extrabold uppercase text-[#008b8b]">Servicio Gruppy</span>
-          <span id="badgeEstadoViaje" class="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-700">Buscando</span>
-        </div>
-
-        <p id="infoRutaViaje" class="text-xs font-bold text-gray-800 mb-2"></p>
-
-        <div id="infoConductorBox" class="hidden bg-[#f4fafa] rounded-2xl p-3 border border-[#00B4B4]/20">
-          <p class="text-[11px] text-gray-400">Motorizado Gruppy asignado</p>
-          <p id="conductorNombreTxt" class="font-bold text-gray-800 text-sm"></p>
-          <p id="conductorMotoTxt" class="text-xs text-gray-600"></p>
-          <div class="flex gap-2 mt-2.5">
-            <a id="btnLlamar" href="#" class="flex-1 text-center bg-[#00B4B4] text-white text-xs font-bold py-2 rounded-full">📞 Llamar</a>
-            <a id="btnWhatsApp" href="#" target="_blank" class="flex-1 text-center bg-emerald-500 text-white text-xs font-bold py-2 rounded-full">💬 WhatsApp</a>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <nav class="fixed bottom-4 left-1/2 -translate-x-1/2 w-[90%] max-w-sm bg-[#008b8b] text-white rounded-full px-5 py-3 shadow-2xl border border-white/30 flex items-center justify-between text-xs font-bold z-20">
-      <a href="/index.html" class="flex items-center gap-1.5 bg-white text-[#008b8b] px-3.5 py-1.5 rounded-full">
-        <span>🏠</span>
-        <span>Pasajero</span>
-      </a>
-      <a href="/conductor.html" class="flex items-center gap-1.5 text-white/90 hover:text-white">
-        <span>🛵</span>
-        <span>Conductor</span>
-      </a>
-    </nav>
-
-  </div>
-
-  <script>
-    let coordsIniciales = [10.4806, -66.9036];
-    let modoAuth = 'login';
-    let usuarioActual = null;
-    let tipoServicioActual = 'Moto Pasajero';
-    let tarifaActual = 2.50;
-    let servicioActivoId = null;
-    let intervaloConsulta = null;
-    let map = null;
-    let marker = null;
-
-    function detectarUbicacionInicial() {
-      const msg = document.getElementById('estadoGeoInicial');
-      if (!navigator.geolocation) {
-        msg.textContent = 'GPS no disponible; puedes continuar al acceso.';
-        return;
-      }
-      msg.textContent = 'Obteniendo ubicación...';
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          coordsIniciales = [pos.coords.latitude, pos.coords.longitude];
-          msg.textContent = '¡Ubicación detectada!';
-          setTimeout(irALogin, 400);
-        },
-        () => {
-          msg.textContent = 'No se dio permiso GPS; pasando al acceso...';
-          setTimeout(irALogin, 600);
-        }
-      );
-    }
-
-    function irALogin() {
-      document.getElementById('vistaBienvenida').classList.add('hidden');
-      document.getElementById('vistaAuth').classList.remove('hidden');
-    }
-
-    function cambiarModoAuth(modo) {
-      modoAuth = modo;
-      const tabLogin = document.getElementById('tabLogin');
-      const tabReg = document.getElementById('tabRegistro');
-      const campoNombre = document.getElementById('campoNombreAuth');
-      const btnSubmit = document.getElementById('btnAuthSubmit');
-      document.getElementById('authError').textContent = '';
-
-      if (modo === 'login') {
-        tabLogin.className = 'py-2 rounded-lg text-xs font-bold bg-[#00B4B4] text-white transition';
-        tabReg.className = 'py-2 rounded-lg text-xs font-bold text-gray-600 transition';
-        campoNombre.classList.add('hidden');
-        btnSubmit.textContent = 'Entrar a Gruppy';
-      } else {
-        tabReg.className = 'py-2 rounded-lg text-xs font-bold bg-[#00B4B4] text-white transition';
-        tabLogin.className = 'py-2 rounded-lg text-xs font-bold text-gray-600 transition';
-        campoNombre.classList.remove('hidden');
-        btnSubmit.textContent = 'Crear Cuenta en Gruppy';
-      }
-    }
-
-    async function procesarAuth() {
-      const nombre = document.getElementById('authNombre').value.trim();
-      const telefono = document.getElementById('authTelefono').value.trim();
-      const clave = document.getElementById('authClave').value.trim();
-      const errBox = document.getElementById('authError');
-      const btn = document.getElementById('btnAuthSubmit');
-
-      errBox.textContent = '';
-
-      if (!telefono || !clave) {
-        errBox.textContent = 'Completa tu teléfono y clave de acceso.';
-        return;
-      }
-      if (modoAuth === 'registro' && !nombre) {
-        errBox.textContent = 'Escribe tu nombre completo.';
-        return;
-      }
-
-      btn.disabled = true;
-      btn.textContent = 'Verificando...';
-
-      try {
-        const res = await fetch('/api/auth', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            accion: modoAuth,
-            nombre,
-            telefono,
-            clave,
-            rol: 'Pasajero'
-          })
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Error de autenticación');
-
-        const userObj = data.usuario || {
-          nombre: nombre || telefono,
-          telefono
-        };
-        localStorage.setItem('gruppy_pasajero', JSON.stringify(userObj));
-        iniciarSesionUI(userObj);
-      } catch (err) {
-        errBox.textContent = err.message;
-      } finally {
-        btn.disabled = false;
-        btn.textContent = modoAuth === 'login' ? 'Entrar a Gruppy' : 'Crear Cuenta en Gruppy';
-      }
-    }
-
-    function iniciarSesionUI(user) {
-      usuarioActual = user;
-      document.getElementById('vistaBienvenida').classList.add('hidden');
-      document.getElementById('vistaAuth').classList.add('hidden');
-      document.getElementById('vistaApp').classList.remove('hidden');
-      document.getElementById('saludoNombre').textContent = `${user.nombre} • ${user.telefono}`;
-      document.getElementById('avatarIniciales').textContent = (user.nombre || 'GR').slice(0, 2).toUpperCase();
-
-      if (!map) {
-        inicializarMapa();
-      } else {
-        setTimeout(() => map.invalidateSize(), 200);
-      }
-    }
-
-    function cerrarSesion() {
-      localStorage.removeItem('gruppy_pasajero');
-      usuarioActual = null;
-      if (intervaloConsulta) clearInterval(intervaloConsulta);
-      document.getElementById('vistaApp').classList.add('hidden');
-      document.getElementById('vistaAuth').classList.remove('hidden');
-    }
-
-    function inicializarMapa() {
-      map = L.map('map').setView(coordsIniciales, 14);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '© OpenStreetMap'
-      }).addTo(map);
-
-      marker = L.marker(coordsIniciales, { draggable: true }).addTo(map);
-      document.getElementById('origen').value = `Punto: ${coordsIniciales[0].toFixed(4)}, ${coordsIniciales[1].toFixed(4)}`;
-
-      map.on('click', (e) => {
-        marker.setLatLng(e.latlng);
-        document.getElementById('origen').value = `Punto: ${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)}`;
+  if (esOrigen) {
+    puntoA = coord;
+    if (!markerA) {
+      markerA = L.marker([coord.lat, coord.lng], { draggable: true }).addTo(map);
+      markerA.on('dragend', async (e) => {
+        const pos = e.target.getLatLng();
+        puntoA = { lat: pos.lat, lng: pos.lng };
+        const nombreCercano = await geocodificarInverso(pos.lat, pos.lng);
+        const inputEl = document.getElementById('inputOrigen');
+        if (inputEl) inputEl.value = nombreCercano;
+        actualizarConfirmacion('A', nombreCercano);
+        if (puntoA && puntoB) trazarRutaYPrecio();
       });
+    } else {
+      markerA.setLatLng([coord.lat, coord.lng]);
     }
-
-    function seleccionarTipo(tipo) {
-      tipoServicioActual = tipo;
-      const btnPasajero = document.getElementById('btnTipoPasajero');
-      const btnDelivery = document.getElementById('btnTipoDelivery');
-      const cajaDelivery = document.getElementById('cajaDelivery');
-
-      if (tipo === 'Moto Pasajero') {
-        btnPasajero.className = 'bg-white text-[#008b8b] border-2 border-[#008b8b] rounded-2xl p-3 text-left shadow transition active:scale-95';
-        btnDelivery.className = 'bg-white/90 text-gray-700 rounded-2xl p-3 text-left shadow transition active:scale-95';
-        cajaDelivery.classList.add('hidden');
-      } else {
-        btnDelivery.className = 'bg-white text-[#008b8b] border-2 border-[#008b8b] rounded-2xl p-3 text-left shadow transition active:scale-95';
-        btnPasajero.className = 'bg-white/90 text-gray-700 rounded-2xl p-3 text-left shadow transition active:scale-95';
-        cajaDelivery.classList.remove('hidden');
-      }
-      calcularTarifa();
+    markerA.bindPopup(`<b>Origen (A):</b><br>${etiquetaVisible}`).openPopup();
+    actualizarConfirmacion('A', etiquetaVisible);
+  } else {
+    puntoB = coord;
+    if (!markerB) {
+      markerB = L.marker([coord.lat, coord.lng], { draggable: true }).addTo(map);
+      markerB.on('dragend', async (e) => {
+        const pos = e.target.getLatLng();
+        puntoB = { lat: pos.lat, lng: pos.lng };
+        const nombreCercano = await geocodificarInverso(pos.lat, pos.lng);
+        const inputEl = document.getElementById('inputDestino');
+        if (inputEl) inputEl.value = nombreCercano;
+        actualizarConfirmacion('B', nombreCercano);
+        if (puntoA && puntoB) trazarRutaYPrecio();
+      });
+    } else {
+      markerB.setLatLng([coord.lat, coord.lng]);
     }
+    markerB.bindPopup(`<b>Destino (B):</b><br>${etiquetaVisible}`).openPopup();
+    actualizarConfirmacion('B', etiquetaVisible);
+  }
 
-    function calcularTarifa() {
-      const destinoLen = document.getElementById('destino').value.trim().length;
-      const base = tipoServicioActual === 'Moto Pasajero' ? 2.50 : 2.00;
-      const extra = destinoLen > 12 ? 1.50 : destinoLen > 4 ? 0.75 : 0;
-      tarifaActual = Number((base + extra).toFixed(2));
-      document.getElementById('tarifaPreview').textContent = `$${tarifaActual.toFixed(2)}`;
-    }
+  if (puntoA && puntoB && !centrarSoloEste) {
+    trazarRutaYPrecio();
+  } else {
+    map.setView([coord.lat, coord.lng], 16);
+  }
+}
 
-    async function crearServicio() {
-      if (!usuarioActual) return;
-      const origen = document.getElementById('origen').value.trim();
-      const destino = document.getElementById('destino').value.trim();
-      const detalle = document.getElementById('detalleDelivery').value.trim();
-      const msg = document.getElementById('mensajeEstado');
-      const btn = document.getElementById('btnSolicitar');
+function actualizarConfirmacion(tipo, texto) {
+  const el = document.getElementById(tipo === 'A' ? 'confirmacionA' : 'confirmacionB');
+  if (el) el.textContent = `Confirmado en mapa: ${texto} (puedes arrastrar el pin)`;
+}
 
-      if (!origen || !destino) {
-        msg.textContent = 'Completa el origen y el destino.';
-        msg.className = 'text-center text-xs font-semibold text-red-500';
+async function trazarRutaYPrecio() {
+  if (!puntoA || !puntoB) return;
+
+  const url = `https://router.project-osrm.org/route/v1/driving/${puntoA.lng},${puntoA.lat};${puntoB.lng},${puntoB.lat}?overview=full&geometries=geojson`;
+  const res = await fetch(url);
+  const data = await res.json();
+  if (data.code !== 'Ok' || !data.routes?.length) return;
+
+  const route = data.routes[0];
+  const km = route.distance / 1000;
+  const duracionMin = Math.max(1, Math.round(route.duration / 60));
+  const precio = Math.max(_tarifaMinima, _tarifaBase + km * _precioPorKm);
+
+  ultimaCotizacion = {
+    puntoA,
+    puntoB,
+    distanciaKm: Number(km.toFixed(2)),
+    duracionMin,
+    precioEstimado: Number(precio.toFixed(2))
+  };
+
+  if (rutaLayer) map.removeLayer(rutaLayer);
+  rutaLayer = L.geoJSON(route.geometry, { style: { weight: 5, opacity: 0.85 } }).addTo(map);
+  map.fitBounds(rutaLayer.getBounds(), { padding: [35, 35] });
+
+  // Actualiza aquí tus elementos de km y precio en pantalla
+  const elKm = document.getElementById('textoDistancia');
+  const elPrecio = document.getElementById('textoPrecio');
+  const elTiempo = document.getElementById('textoTiempo');
+  if (elKm) elKm.textContent = `${km.toFixed(2)} km`;
+  if (elPrecio) elPrecio.textContent = `$${precio.toFixed(2)}`;
+  if (elTiempo) elTiempo.textContent = `${duracionMin} min`;
+}
+
+function inicializarBuscadorDirecciones() {
+  const configCampos = [
+    { tipo: 'A', inputId: 'inputOrigen' },
+    { tipo: 'B', inputId: 'inputDestino' }
+  ];
+
+  configCampos.forEach(({ tipo, inputId }) => {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+
+    input.addEventListener('input', () => {
+      clearTimeout(_timersBusqueda[tipo]);
+      const valor = input.value;
+      if (valor.trim().length < 3) {
+        const cont = document.getElementById(tipo === 'A' ? 'sugerenciasOrigen' : 'sugerenciasDestino');
+        if (cont) cont.innerHTML = '';
         return;
       }
+      _timersBusqueda[tipo] = setTimeout(() => {
+        resolverDireccionEnMapa(tipo, valor, true);
+      }, 500);
+    });
 
-      btn.disabled = true;
-      btn.textContent = 'Enviando a Gruppy...';
-      msg.textContent = '';
-
-      try {
-        const res = await fetch('/api/airtable', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            fields: {
-              Cliente_Nombre: usuarioActual.nombre,
-              Cliente_Telefono: usuarioActual.telefono,
-              Tipo_Servicio: tipoServicioActual,
-              Origen: origen,
-              Destino: destino,
-              Detalle_Delivery: detalle,
-              Tarifa_USD: tarifaActual,
-              Estado: 'Buscando'
-            }
-          })
-        });
-
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Error al guardar en Airtable');
-
-        const creado = data.records[0];
-        servicioActivoId = creado.id;
-
-        msg.textContent = '¡Solicitud enviada! Buscando motorizado Gruppy...';
-        msg.className = 'text-center text-xs font-semibold text-emerald-600';
-
-        mostrarPanelActivo(creado.fields);
-        iniciarSeguimiento();
-      } catch (err) {
-        msg.textContent = `Error: ${err.message}`;
-        msg.className = 'text-center text-xs font-semibold text-red-500';
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Confirmar en Gruppy';
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        clearTimeout(_timersBusqueda[tipo]);
+        resolverDireccionEnMapa(tipo, input.value, true);
       }
-    }
+    });
 
-    function mostrarPanelActivo(fields) {
-      document.getElementById('panelViajeActivo').classList.remove('hidden');
-      document.getElementById('badgeEstadoViaje').textContent = fields.Estado;
-      document.getElementById('infoRutaViaje').textContent =
-        `${fields.Tipo_Servicio} • ${fields.Origen} → ${fields.Destino} ($${Number(fields.Tarifa_USD || 0).toFixed(2)})`;
+    input.addEventListener('change', () => {
+      clearTimeout(_timersBusqueda[tipo]);
+      resolverDireccionEnMapa(tipo, input.value, true);
+    });
+  });
+}
 
-      if (fields.Conductor_Nombre) {
-        document.getElementById('infoConductorBox').classList.remove('hidden');
-        document.getElementById('conductorNombreTxt').textContent = fields.Conductor_Nombre;
-        document.getElementById('conductorMotoTxt').textContent = fields.Conductor_Moto || 'Moto registrada';
-
-        const telLimpio = (fields.Conductor_Telefono || '').replace(/\D/g, '');
-        document.getElementById('btnLlamar').href = `tel:${telLimpio}`;
-        document.getElementById('btnWhatsApp').href = `https://wa.me/${telLimpio}`;
-      }
-    }
-
-    function iniciarSeguimiento() {
-      if (intervaloConsulta) clearInterval(intervaloConsulta);
-      intervaloConsulta = setInterval(async () => {
-        if (!servicioActivoId) return;
-        try {
-          const res = await fetch('/api/airtable');
-          const data = await res.json();
-          const actual = (data.records || []).find(r => r.id === servicioActivoId);
-          if (actual) {
-            mostrarPanelActivo(actual.fields);
-            if (actual.fields.Estado === 'Finalizado') {
-              clearInterval(intervaloConsulta);
-            }
-          }
-        } catch (_) {}
-      }, 5000);
-    }
-
-    const sesionGuardada = localStorage.getItem('gruppy_pasajero');
-    if (sesionGuardada) {
-      try {
-        iniciarSesionUI(JSON.parse(sesionGuardada));
-      } catch (_) {}
-    }
-  </script>
-</body>
-</html>
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', inicializarBuscadorDirecciones);
+} else {
+  inicializarBuscadorDirecciones();
+}
