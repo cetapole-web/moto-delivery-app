@@ -17,7 +17,7 @@ module.exports = async function handler(req, res) {
   const tableName = 'Usuarios';
 
   if (!baseId || !token) {
-    return res.status(500).json({ error: 'Faltan variables de entorno en Vercel' });
+    return res.status(500).json({ error: 'Faltan AIRTABLE_BASE_ID o AIRTABLE_TOKEN en Vercel' });
   }
 
   const baseUrl = `https://api.airtable.com/v0/${baseId}/${encodeURIComponent(tableName)}`;
@@ -31,17 +31,21 @@ module.exports = async function handler(req, res) {
   const claveHash = hashPassword(clave.trim());
 
   try {
-    const formula = encodeURIComponent(`AND({Telefono} = '${telLimpio}', {Rol} = '${rol}')`);
-    const searchRes = await fetch(`${baseUrl}?filterByFormula=${formula}`, {
+    // Consultamos la tabla Usuarios y filtramos en JS para evitar fallos de fórmula en Airtable
+    const listRes = await fetch(`${baseUrl}?pageSize=100`, {
       headers: { Authorization: `Bearer ${token}` }
     });
-    const searchData = await searchRes.json();
+    const listData = await listRes.json();
 
-    if (!searchRes.ok) {
-      return res.status(searchRes.status).json({ error: searchData.error?.message || 'Error consultando Airtable' });
+    if (!listRes.ok) {
+      const detalle = listData.error?.message || listData.error?.type || JSON.stringify(listData);
+      return res.status(listRes.status).json({ error: `Airtable: ${detalle}` });
     }
 
-    const existente = (searchData.records || [])[0];
+    const existente = (listData.records || []).find((r) => {
+      const f = r.fields || {};
+      return String(f.Telefono || '').trim() === telLimpio && String(f.Rol || '').trim() === rol;
+    });
 
     if (accion === 'registro') {
       if (!nombre || !nombre.trim()) {
@@ -74,7 +78,8 @@ module.exports = async function handler(req, res) {
       const createData = await createRes.json();
 
       if (!createRes.ok) {
-        return res.status(createRes.status).json({ error: createData.error?.message || 'No se pudo crear la cuenta' });
+        const detalleCreate = createData.error?.message || createData.error?.type || JSON.stringify(createData);
+        return res.status(createRes.status).json({ error: `Error al guardar: ${detalleCreate}` });
       }
 
       const creado = createData.records[0];
