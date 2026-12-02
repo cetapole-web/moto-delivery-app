@@ -14,13 +14,13 @@ module.exports = async function handler(req, res) {
 
   const baseId = process.env.AIRTABLE_BASE_ID;
   const token = process.env.AIRTABLE_TOKEN;
-  const tableName = 'Usuarios';
+  const tableId = 'tblCzwRdwjK4tPM3Y';
 
   if (!baseId || !token) {
     return res.status(500).json({ error: 'Faltan AIRTABLE_BASE_ID o AIRTABLE_TOKEN en Vercel' });
   }
 
-  const baseUrl = `https://api.airtable.com/v0/${baseId}/${encodeURIComponent(tableName)}`;
+  const baseUrl = `https://api.airtable.com/v0/${baseId}/${tableId}`;
   const { accion, nombre, telefono, clave, rol, motoPlaca } = req.body || {};
 
   if (!telefono || !clave || !rol) {
@@ -31,7 +31,6 @@ module.exports = async function handler(req, res) {
   const claveHash = hashPassword(clave.trim());
 
   try {
-    // Consultamos la tabla Usuarios y filtramos en JS para evitar fallos de fórmula en Airtable
     const listRes = await fetch(`${baseUrl}?pageSize=100`, {
       headers: { Authorization: `Bearer ${token}` }
     });
