@@ -12,15 +12,15 @@ module.exports = async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido' });
 
-  const baseId = process.env.AIRTABLE_BASE_ID;
-  const token = process.env.AIRTABLE_TOKEN;
-  const tableId = 'tblCzwRdwjK4tPM3Y';
+  const baseId = (process.env.AIRTABLE_BASE_ID || '').trim();
+  const token = (process.env.AIRTABLE_TOKEN || '').trim();
+  const usuariosTableId = 'tblCzwRdwjK4tPM3Y';
 
   if (!baseId || !token) {
     return res.status(500).json({ error: 'Faltan AIRTABLE_BASE_ID o AIRTABLE_TOKEN en Vercel' });
   }
 
-  const baseUrl = `https://api.airtable.com/v0/${baseId}/${tableId}`;
+  const baseUrl = `https://api.airtable.com/v0/${baseId}/${usuariosTableId}`;
   const { accion, nombre, telefono, clave, rol, motoPlaca } = req.body || {};
 
   if (!telefono || !clave || !rol) {
@@ -28,7 +28,8 @@ module.exports = async function handler(req, res) {
   }
 
   const telLimpio = String(telefono).trim();
-  const claveHash = hashPassword(clave.trim());
+  const claveHash = hashPassword(String(clave).trim());
+  const rolLimpio = String(rol).trim();
 
   try {
     const listRes = await fetch(`${baseUrl}?pageSize=100`, {
@@ -43,26 +44,26 @@ module.exports = async function handler(req, res) {
 
     const existente = (listData.records || []).find((r) => {
       const f = r.fields || {};
-      return String(f.Telefono || '').trim() === telLimpio && String(f.Rol || '').trim() === rol;
+      return String(f.Telefono || '').trim() === telLimpio && String(f.Rol || '').trim() === rolLimpio;
     });
 
     if (accion === 'registro') {
-      if (!nombre || !nombre.trim()) {
+      if (!nombre || !String(nombre).trim()) {
         return res.status(400).json({ error: 'Escribe tu nombre completo.' });
       }
-      if (rol === 'Conductor' && (!motoPlaca || !motoPlaca.trim())) {
+      if (rolLimpio === 'Conductor' && (!motoPlaca || !String(motoPlaca).trim())) {
         return res.status(400).json({ error: 'Indica el modelo de tu moto y placa.' });
       }
       if (existente) {
-        return res.status(409).json({ error: `Ya existe una cuenta de ${rol} con este teléfono.` });
+        return res.status(409).json({ error: `Ya existe una cuenta de ${rolLimpio} con este teléfono.` });
       }
 
       const nuevoUsuario = {
-        Nombre: nombre.trim(),
+        Nombre: String(nombre).trim(),
         Telefono: telLimpio,
         Clave_Hash: claveHash,
-        Rol: rol,
-        Moto_Placa: rol === 'Conductor' ? motoPlaca.trim() : '',
+        Rol: rolLimpio,
+        Moto_Placa: rolLimpio === 'Conductor' ? String(motoPlaca).trim() : '',
         Estado_Cuenta: 'Activo'
       };
 
