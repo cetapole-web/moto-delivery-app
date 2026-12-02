@@ -1,82 +1,74 @@
-export default async function handler(req, res) {
-  // Permitir peticiones desde el navegador
+module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
-  if (req.method === 'OPTIONS') {
-    return res.status(200).end();
-  }
+  if (req.method === 'OPTIONS') return res.status(200).end();
 
-  const baseId = process.env.AIRTABLE_BASE_ID;
-  const token = process.env.AIRTABLE_TOKEN;
-  const tableName = 'Servicios';
+  const baseId = (process.env.AIRTABLE_BASE_ID || '').trim();
+  const token = (process.env.AIRTABLE_TOKEN || '').trim();
+  const serviciosTableId = 'tblvVc1G6un1wKNVv';
 
   if (!baseId || !token) {
-    return res.status(500).json({
-      error: 'Faltan variables de entorno AIRTABLE_BASE_ID o AIRTABLE_TOKEN'
-    });
+    return res.status(500).json({ error: 'Faltan AIRTABLE_BASE_ID o AIRTABLE_TOKEN en Vercel' });
   }
 
-  const baseUrl = `https://api.airtable.com/v0/${baseId}/${encodeURIComponent(tableName)}`;
+  const tableUrl = `https://api.airtable.com/v0/${baseId}/${serviciosTableId}`;
 
   try {
-    // 1. LEER SERVICIOS (GET)
     if (req.method === 'GET') {
-      const estado = req.query.estado;
-      let url = `${baseUrl}?sort[0][field]=ID_Servicio&sort[0][direction]=desc`;
-
-      if (estado) {
-        const formula = encodeURIComponent(`{Estado} = '${estado}'`);
-        url += `&filterByFormula=${formula}`;
-      }
-
-      const response = await fetch(url, {
+      const response = await fetch(`${tableUrl}?pageSize=100`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await response.json();
-      return res.status(response.status).json(data);
+      if (!response.ok) {
+        const detalle = data.error?.message || data.error?.type || JSON.stringify(data);
+        return res.status(response.status).json({ error: `Airtable: ${detalle}` });
+      }
+      return res.status(200).json(data);
     }
 
-    // 2. CREAR NUEVO VIAJE O DELIVERY (POST)
     if (req.method === 'POST') {
-      const response = await fetch(baseUrl, {
+      const fields = req.body?.fields || req.body || {};
+      const response = await fetch(tableUrl, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
-          records: [{ fields: req.body.fields }]
-        })
+        body: JSON.stringify({ records: [{ fields }] })
       });
       const data = await response.json();
-      return res.status(response.status).json(data);
+      if (!response.ok) {
+        const detalle = data.error?.message || data.error?.type || JSON.stringify(data);
+        return res.status(response.status).json({ error: `Airtable: ${detalle}` });
+      }
+      return res.status(200).json(data);
     }
 
-    // 3. ACTUALIZAR ESTADO DEL VIAJE / ASIGNAR CONDUCTOR (PATCH)
     if (req.method === 'PATCH') {
-      const { id, fields } = req.body;
-      if (!id) {
-        return res.status(400).json({ error: 'Falta el ID del registro de Airtable' });
+      const { id, fields } = req.body || {};
+      if (!id || !fields) {
+        return res.status(400).json({ error: 'Falta id o fields para actualizar' });
       }
-
-      const response = await fetch(baseUrl, {
+      const response = await fetch(`${tableUrl}/${id}`, {
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
-          records: [{ id, fields }]
-        })
+        body: JSON.stringify({ fields })
       });
       const data = await response.json();
-      return res.status(response.status).json(data);
+      if (!response.ok) {
+        const detalle = data.error?.message || data.error?.type || JSON.stringify(data);
+        return res.status(response.status).json({ error: `Airtable: ${detalle}` });
+      }
+      return res.status(200).json(data);
     }
 
     return res.status(405).json({ error: 'Método no permitido' });
-  } catch (error) {
-    return res.status(500).json({ error: error.message });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
   }
-}
+};
